@@ -4,6 +4,7 @@ import { Prisma } from "@prisma/client";
 import { chromium, Page, Browser } from "playwright";
 import { calculateOpportunityScore } from "@/lib/utils/scoring";
 import { calculateViability, DEFAULT_COSTS } from "@/lib/utils/viability";
+import { ImageHandler } from "@/lib/scrapers/universal/image-handler";
 
 export interface VipLeiloesConfig {
   maxPages: number;
@@ -564,7 +565,7 @@ async function fetchLotesDoEvento(page: Page, evento: VipEvento, config: VipLeil
   return lotes;
 }
 
-async function saveLote(loteData: VipLote): Promise<boolean> {
+async function saveLote(loteData: VipLote, imageHandler?: ImageHandler, page?: Page): Promise<boolean> {
   try {
     const sourceLotRef = `VIP-${loteData.eventoId}-${loteData.numeroLote}`;
 
@@ -612,6 +613,19 @@ async function saveLote(loteData: VipLote): Promise<boolean> {
       }
     });
 
+    // Process image with ImageHandler if provided
+    let processedImageUrl = loteData.imagemUrl || null;
+    let allImages: string[] = [];
+    if (imageHandler && loteData.imagemUrl) {
+      console.log(`  🖼️  Processando imagem...`);
+      const localPath = await imageHandler.processImage(loteData.imagemUrl, page);
+      if (localPath) {
+        processedImageUrl = localPath;
+        allImages = [localPath];
+        console.log(`  ✅ Imagem baixada e cacheada`);
+      }
+    }
+
     const lotData = {
       source: 'vip_leiloes',
       source_lot_ref: sourceLotRef,
@@ -628,8 +642,8 @@ async function saveLote(loteData: VipLote): Promise<boolean> {
       opportunity_score: scoreResult.score,
       auction_date: loteData.dataLeilao,
       auction_modality: loteData.modalidade,
-      image_url: loteData.imagemUrl || null,
-      attributes: attrs,
+      image_url: processedImageUrl,
+      attributes: { ...attrs, allImages },
       raw_payload: loteData.rawData,
     };
 
@@ -754,6 +768,16 @@ export async function runVipLeiloesScraper(config: VipLeiloesConfig): Promise<Sc
 
     const page = await context.newPage();
 
+    // Initialize ImageHandler for downloading and caching images
+    const imageHandler = new ImageHandler({
+      cacheDir: '.cache/images',
+      maxSizeBytes: 10 * 1024 * 1024,
+      allowedFormats: ['jpg', 'jpeg', 'png', 'webp'],
+      parallelDownloads: 3,
+      timeoutMs: 15000,
+      optimize: { maxWidth: 1920, maxHeight: 1080, quality: 80, format: 'webp' },
+    });
+
     // Acessar página inicial para obter cookies e passar Cloudflare
     console.log('\n🔐 Acessando site para estabelecer sessão...');
     await page.goto('https://www.leilaovip.com.br/agenda', { waitUntil: 'domcontentloaded', timeout: 60000 });
@@ -790,7 +814,7 @@ export async function runVipLeiloesScraper(config: VipLeiloesConfig): Promise<Sc
           totalLotes++;
           result.stats.totalFound++;
 
-          const saved = await saveLote(lote);
+          const saved = await saveLote(lote, imageHandler, page);
           if (saved) {
             result.stats.totalSaved++;
           } else {

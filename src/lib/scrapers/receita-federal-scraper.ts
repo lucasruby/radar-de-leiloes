@@ -3,6 +3,7 @@ import "dotenv/config";
 import { db } from "@/lib/db";
 import { Prisma } from "@prisma/client";
 import { chromium, Page, Browser } from "playwright";
+import { ImageHandler } from "@/lib/scrapers/universal/image-handler";
 
 export interface ReceitaFederalConfig {
   maxPages: number;
@@ -617,7 +618,7 @@ function parseDate(dateStr: string): Date | null {
   return null;
 }
 
-async function saveLot(lotData: any): Promise<boolean> {
+async function saveLot(lotData: any, imageHandler?: ImageHandler, page?: Page): Promise<boolean> {
   try {
     const existing = await db.lot.findUnique({
       where: {
@@ -628,6 +629,26 @@ async function saveLot(lotData: any): Promise<boolean> {
       },
     });
 
+    // Process image with ImageHandler if provided
+    let processedImageUrl = lotData.image_url || null;
+    let allImages: string[] = [];
+    if (imageHandler && lotData.image_url) {
+      console.log(`  🖼️  Processando imagem...`);
+      const localPath = await imageHandler.processImage(lotData.image_url, page);
+      if (localPath) {
+        processedImageUrl = localPath;
+        allImages = [localPath];
+        console.log(`  ✅ Imagem baixada e cacheada`);
+      }
+    }
+
+    // Merge processed image URL into lotData
+    const lotDataWithImages = {
+      ...lotData,
+      image_url: processedImageUrl,
+      attributes: { ...lotData.attributes, allImages },
+    };
+
     if (existing) {
       await db.lot.update({
         where: {
@@ -637,25 +658,25 @@ async function saveLot(lotData: any): Promise<boolean> {
           }
         },
         data: {
-          title: lotData.title,
-          description: lotData.description,
-          asset_type: lotData.asset_type,
-          state: lotData.state,
-          city: lotData.city,
-          appraisal_value: lotData.appraisal_value,
-          minimum_bid: lotData.minimum_bid,
-          discount_pct: lotData.discount_pct,
-          auction_date: lotData.auction_date,
-          auction_modality: lotData.auction_modality,
-          image_url: lotData.image_url,
-          attributes: lotData.attributes,
+          title: lotDataWithImages.title,
+          description: lotDataWithImages.description,
+          asset_type: lotDataWithImages.asset_type,
+          state: lotDataWithImages.state,
+          city: lotDataWithImages.city,
+          appraisal_value: lotDataWithImages.appraisal_value,
+          minimum_bid: lotDataWithImages.minimum_bid,
+          discount_pct: lotDataWithImages.discount_pct,
+          auction_date: lotDataWithImages.auction_date,
+          auction_modality: lotDataWithImages.auction_modality,
+          image_url: lotDataWithImages.image_url,
+          attributes: lotDataWithImages.attributes,
           updated_at: new Date(),
         },
       });
       console.log(`  🔄 Atualizado: ${lotData.source_lot_ref} - ${lotData.title.substring(0, 60)}`);
     } else {
       await db.lot.create({
-        data: lotData,
+        data: lotDataWithImages,
       });
       console.log(`  ✅ Salvo: ${lotData.source_lot_ref} - ${lotData.title.substring(0, 60)}`);
     }
@@ -730,6 +751,16 @@ export async function runReceitaFederalScraper(config: ReceitaFederalConfig): Pr
 
     const page = await context.newPage();
 
+    // Initialize ImageHandler for downloading and caching images
+    const imageHandler = new ImageHandler({
+      cacheDir: '.cache/images',
+      maxSizeBytes: 10 * 1024 * 1024,
+      allowedFormats: ['jpg', 'jpeg', 'png', 'webp'],
+      parallelDownloads: 3,
+      timeoutMs: 15000,
+      optimize: { maxWidth: 1920, maxHeight: 1080, quality: 80, format: 'webp' },
+    });
+
     // Buscar primeira página para testar
     console.log('\n🔍 Buscando leilões da Receita Federal...');
     const lots = await fetchReceitaFederalPage(page, config.estado, 1);
@@ -801,7 +832,7 @@ export async function runReceitaFederalScraper(config: ReceitaFederalConfig): Pr
           raw_payload: lot,
         };
 
-        const saved = await saveLot(lotData);
+        const saved = await saveLot(lotData, imageHandler, page);
         if (saved) {
           result.stats.totalSaved++;
         } else {

@@ -2,6 +2,7 @@ import "dotenv/config";
 import { chromium, Page, Browser, BrowserContext } from "playwright";
 import { db } from "@/lib/db";
 import { Prisma } from "@prisma/client";
+import { ImageHandler } from "@/lib/scrapers/universal/image-handler";
 
 export interface ScraperConfig {
   maxPages: number;
@@ -268,7 +269,7 @@ async function goToNextPage(page: Page, currentPage: number): Promise<boolean> {
   }
 }
 
-async function scrapeLotDetail(page: Page, lotId: string, config: ScraperConfig): Promise<LotData | null> {
+async function scrapeLotDetail(page: Page, lotId: string, config: ScraperConfig, imageHandler?: ImageHandler): Promise<LotData | null> {
   try {
     // Submit the detalhe-imovel form with the lot ID
     await page.evaluate((id) => {
@@ -333,6 +334,21 @@ async function scrapeLotDetail(page: Page, lotId: string, config: ScraperConfig)
       imageUrls: detailData.imageUrls || [],
       sourceUrl: page.url(),
     };
+
+    // Process images with ImageHandler if provided
+    if (imageHandler && lotData.imageUrls.length > 0) {
+      console.log(`  🖼️  Processando ${lotData.imageUrls.length} imagens...`);
+      const processedImages = await imageHandler.processImages(lotData.imageUrls, page);
+      const localPaths: string[] = [];
+      processedImages.forEach((localPath, originalUrl) => {
+        if (localPath) localPaths.push(localPath);
+      });
+      if (localPaths.length > 0) {
+        lotData.imageUrl = localPaths[0];
+        lotData.imageUrls = localPaths;
+        console.log(`  ✅ ${localPaths.length} imagens baixadas e cacheadas`);
+      }
+    }
 
     // Calculate discount if we have both values
     if (lotData.appraisalValue && lotData.minimumBid && lotData.appraisalValue > 0) {
@@ -471,6 +487,16 @@ export async function runCaixaRealScraper(config: ScraperConfig): Promise<Scrape
 
     const page = context.pages()[0] || await context.newPage();
 
+    // Initialize ImageHandler for downloading and caching images
+    const imageHandler = new ImageHandler({
+      cacheDir: '.cache/images',
+      maxSizeBytes: 10 * 1024 * 1024,
+      allowedFormats: ['jpg', 'jpeg', 'png', 'webp'],
+      parallelDownloads: 3,
+      timeoutMs: 15000,
+      optimize: { maxWidth: 1920, maxHeight: 1080, quality: 80, format: 'webp' },
+    });
+
     // Block unnecessary resources to speed up
     await page.route('**/*', route => {
       const url = route.request().url();
@@ -558,7 +584,7 @@ export async function runCaixaRealScraper(config: ScraperConfig): Promise<Scrape
       for (const lotId of lotIds) {
         console.log(`  🔍 Processando imóvel ${lotId}...`);
 
-        const lotData = await scrapeLotDetail(page, lotId, config);
+        const lotData = await scrapeLotDetail(page, lotId, config, imageHandler);
         if (lotData) {
           const saved = await saveLotToDb(lotData);
           if (saved) {

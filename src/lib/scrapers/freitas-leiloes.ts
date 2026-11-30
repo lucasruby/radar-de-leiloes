@@ -2,6 +2,7 @@ import "dotenv/config";
 import { db } from "@/lib/db";
 import { Prisma } from "@prisma/client";
 import { chromium, Page, Browser } from "playwright";
+import { ImageHandler } from "@/lib/scrapers/universal/image-handler";
 
 export interface FreitasLeiloesConfig {
   maxPages: number;
@@ -436,7 +437,7 @@ async function fetchLotesDoEvento(page: Page, evento: FreitasEvento, config: Fre
   return lotes;
 }
 
-async function saveLote(loteData: FreitasLote): Promise<boolean> {
+async function saveLote(loteData: FreitasLote, imageHandler?: ImageHandler, page?: Page): Promise<boolean> {
   try {
     const sourceLotRef = `FREITAS-${loteData.eventoId}-${loteData.numeroLote}`;
 
@@ -463,6 +464,19 @@ async function saveLote(loteData: FreitasLote): Promise<boolean> {
       rawData: loteData.rawData,
     };
 
+    // Process image with ImageHandler if provided
+    let processedImageUrl = loteData.imagemUrl || null;
+    let allImages: string[] = [];
+    if (imageHandler && loteData.imagemUrl) {
+      console.log(`  🖼️  Processando imagem...`);
+      const localPath = await imageHandler.processImage(loteData.imagemUrl, page);
+      if (localPath) {
+        processedImageUrl = localPath;
+        allImages = [localPath];
+        console.log(`  ✅ Imagem baixada e cacheada`);
+      }
+    }
+
     const lotData = {
       source: 'freitas_leiloes',
       source_lot_ref: sourceLotRef,
@@ -478,8 +492,8 @@ async function saveLote(loteData: FreitasLote): Promise<boolean> {
       discount_pct: discountPct,
       auction_date: loteData.dataLeilao,
       auction_modality: loteData.modalidade,
-      image_url: loteData.imagemUrl || null,
-      attributes: attrs,
+      image_url: processedImageUrl,
+      attributes: { ...attrs, allImages },
       raw_payload: loteData.rawData,
     };
 
@@ -553,6 +567,16 @@ export async function runFreitasLeiloesScraper(config: FreitasLeiloesConfig): Pr
 
     const page = await context.newPage();
 
+    // Initialize ImageHandler for downloading and caching images
+    const imageHandler = new ImageHandler({
+      cacheDir: '.cache/images',
+      maxSizeBytes: 10 * 1024 * 1024,
+      allowedFormats: ['jpg', 'jpeg', 'png', 'webp'],
+      parallelDownloads: 3,
+      timeoutMs: 15000,
+      optimize: { maxWidth: 1920, maxHeight: 1080, quality: 80, format: 'webp' },
+    });
+
     console.log('\n🔐 Acessando site para estabelecer sessão...');
     await page.goto('https://www.freitasleiloes.com.br/leiloes', { waitUntil: 'domcontentloaded', timeout: 60000 });
     await page.waitForTimeout(5000);
@@ -583,7 +607,7 @@ export async function runFreitasLeiloesScraper(config: FreitasLeiloesConfig): Pr
           totalLotes++;
           result.stats.totalFound++;
 
-          const saved = await saveLote(lote);
+          const saved = await saveLote(lote, imageHandler, page);
           if (saved) {
             result.stats.totalSaved++;
           } else {

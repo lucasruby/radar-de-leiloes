@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { Prisma } from "@prisma/client";
 import { calculateOpportunityScore } from "@/lib/utils/scoring";
 import { calculateViability, DEFAULT_COSTS } from "@/lib/utils/viability";
+import { ImageHandler } from "@/lib/scrapers/universal/image-handler";
 
 export interface SuperbidConfig {
   maxPages: number;
@@ -550,7 +551,7 @@ function mapSuperbidToLot(offer: SuperbidOffer) {
   };
 }
 
-async function saveLot(lotData: any): Promise<boolean> {
+async function saveLot(lotData: any, imageHandler?: ImageHandler): Promise<boolean> {
   try {
     // Calcular opportunity_score antes de salvar
     const discountPct = lotData.discount_pct ? Number(lotData.discount_pct) : 0;
@@ -582,6 +583,23 @@ async function saveLot(lotData: any): Promise<boolean> {
       ...lotData,
       opportunity_score: scoreResult.score,
     };
+
+    // Process images with ImageHandler if provided
+    let processedImageUrl = lotData.image_url || null;
+    let allImages: string[] = lotData.attributes?.allImages || [];
+    if (imageHandler && allImages.length > 0) {
+      console.log(`  🖼️  Processando ${allImages.length} imagens...`);
+      const processedImages = await imageHandler.processImages(allImages);
+      const localPaths: string[] = [];
+      processedImages.forEach((localPath) => {
+        if (localPath) localPaths.push(localPath);
+      });
+      if (localPaths.length > 0) {
+        processedImageUrl = localPaths[0];
+        allImages = localPaths;
+        console.log(`  ✅ ${localPaths.length} imagens baixadas e cacheadas`);
+      }
+    }
 
     const existing = await db.lot.findUnique({
       where: {
@@ -615,8 +633,8 @@ async function saveLot(lotData: any): Promise<boolean> {
           opportunity_score: lotDataWithScore.opportunity_score,
           auction_date: lotDataWithScore.auction_date,
           auction_modality: lotDataWithScore.auction_modality,
-          image_url: lotDataWithScore.image_url,
-          attributes: lotDataWithScore.attributes,
+          image_url: processedImageUrl,
+          attributes: { ...lotDataWithScore.attributes, allImages },
           updated_at: new Date(),
         },
       });
@@ -678,6 +696,16 @@ export async function runSuperbidScraper(config: SuperbidConfig): Promise<Scrape
 
   try {
     console.log('🚀 Iniciando scraper Superbid API (offer-query)...');
+
+    // Initialize ImageHandler for downloading and caching images
+    const imageHandler = new ImageHandler({
+      cacheDir: '.cache/images',
+      maxSizeBytes: 10 * 1024 * 1024,
+      allowedFormats: ['jpg', 'jpeg', 'png', 'webp'],
+      parallelDownloads: 3,
+      timeoutMs: 15000,
+      optimize: { maxWidth: 1920, maxHeight: 1080, quality: 80, format: 'webp' },
+    });
     console.log(`📄 Máximo de páginas: ${config.maxPages}`);
     if (config.estado) console.log(`🗺️  Estado: ${config.estado}`);
     console.log(`🎯 Apenas ativos: ${config.onlyActive !== false ? 'Sim' : 'Não'}`);
@@ -728,7 +756,7 @@ export async function runSuperbidScraper(config: SuperbidConfig): Promise<Scrape
       for (const offer of pageData.offers) {
         try {
           const lotData = mapSuperbidToLot(offer);
-          const saved = await saveLot(lotData);
+          const saved = await saveLot(lotData, imageHandler);
           if (saved) {
             result.stats.totalSaved++;
           } else {
