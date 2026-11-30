@@ -1,0 +1,250 @@
+{
+  "id": "vip-leiloes",
+  "name": "VIP Leilões",
+  "baseUrl": "https://www.leilaovip.com.br",
+  "source": "vip_leiloes",
+  "auth": {
+    "type": "none"
+  },
+  "discovery": {
+    "strategy": "pagination",
+    "startUrls": [
+      "https://www.leilaovip.com.br/agenda"
+    ],
+    "pagination": {
+      "type": "ajax",
+      "maxPages": 20
+    },
+    "maxPages": 20
+  },
+  "listing": {
+    "itemSelector": ".card-evento",
+    "goToDetail": true,
+    "detailDelayMs": 2000,
+    "fields": [
+      {
+        "name": "externalId",
+        "selector": "a[href*='/evento/detalhes/']",
+        "attribute": "href",
+        "transform": "trim"
+      },
+      {
+        "name": "title",
+        "selector": ".anc-title h1",
+        "attribute": "text",
+        "transform": "trim"
+      },
+      {
+        "name": "url",
+        "selector": "a[href*='/evento/detalhes/']",
+        "attribute": "href"
+      },
+      {
+        "name": "imageUrl",
+        "selector": ".ratio img",
+        "attribute": "src"
+      },
+      {
+        "name": "status",
+        "selector": ".situacao",
+        "attribute": "text",
+        "transform": "lowercase"
+      },
+      {
+        "name": "code",
+        "selector": ".anc-cod",
+        "attribute": "text",
+        "transform": "trim"
+      },
+      {
+        "name": "lotCount",
+        "selector": ".anc-lote",
+        "attribute": "text",
+        "transform": "number"
+      },
+      {
+        "name": "type",
+        "selector": ".anc-left-txt p",
+        "attribute": "text",
+        "transform": "trim"
+      },
+      {
+        "name": "organizer",
+        "selector": ".anc-right-ft img",
+        "attribute": "alt",
+        "transform": "trim"
+      },
+      {
+        "name": "organizerLogo",
+        "selector": ".anc-right-ft img",
+        "attribute": "src"
+      }
+    ]
+  },
+  "detail": {
+    "containerSelector": "main, .container, .evento-detalhes",
+    "waitForSelector": ".card-evento, .lote-item, .lista-lotes, table",
+    "timeout": 60000,
+    "fields": [
+      {
+        "name": "auctionDate",
+        "selector": ".anc-vrs:first-child .anc-date",
+        "attribute": "text",
+        "transform": "date"
+      },
+      {
+        "name": "secondAuctionDate",
+        "selector": ".anc-vrs:nth-child(2) .anc-date",
+        "attribute": "text",
+        "transform": "date"
+      },
+      {
+        "name": "auctionTime",
+        "selector": ".anc-vrs:first-child .anc-hour",
+        "attribute": "text",
+        "transform": "trim"
+      },
+      {
+        "name": "modality",
+        "selector": ".anc-left-txt p",
+        "attribute": "text",
+        "transform": "trim"
+      },
+      {
+        "name": "address",
+        "selector": ".endereco, .localizacao, [class*='endereco']",
+        "attribute": "text",
+        "transform": "trim"
+      }
+    ],
+    "lots": {
+      "strategy": "dom",
+      "containerSelector": ".lotes-container, .lista-lotes, .evento-lotes, [class*='lote']",
+      "itemSelector": ".lote-item, .item-lote, .card-lote, .lote-card, [data-lote], tr.lote",
+      "fields": [
+        {
+          "name": "externalId",
+          "selector": "[data-id], [data-lote-id]",
+          "attribute": "data-id"
+        },
+        {
+          "name": "lotNumber",
+          "selector": ".numero-lote, .lote-numero, .lote-num, [data-numero]",
+          "attribute": "text"
+        },
+        {
+          "name": "title",
+          "selector": ".titulo-lote, .lote-titulo, .descricao-lote, h3, h4",
+          "attribute": "text"
+        },
+        {
+          "name": "description",
+          "selector": ".descricao-lote, .lote-descricao, .detalhes-lote",
+          "attribute": "text"
+        },
+        {
+          "name": "imageUrl",
+          "selector": "img",
+          "attribute": "src"
+        },
+        {
+          "name": "appraisalValue",
+          "selector": ".valor-avaliacao, .avaliacao, .valor-avalia, [class*='avaliacao']",
+          "attribute": "text",
+          "transform": "currency"
+        },
+        {
+          "name": "minimumBid",
+          "selector": ".lance-minimo, .valor-minimo, .preco-minimo, [class*='minimo']",
+          "attribute": "text",
+          "transform": "currency"
+        },
+        {
+          "name": "currentBid",
+          "selector": ".lance-atual, .maior-lance, [class*='atual']",
+          "attribute": "text",
+          "transform": "currency"
+        },
+        {
+          "name": "state",
+          "selector": ".estado, .uf, [class*='estado']",
+          "attribute": "text"
+        },
+        {
+          "name": "city",
+          "selector": ".cidade, [class*='cidade']",
+          "attribute": "text"
+        },
+        {
+          "name": "neighborhood",
+          "selector": ".bairro, [class*='bairro']",
+          "attribute": "text"
+        },
+        {
+          "name": "address",
+          "selector": ".endereco, .rua, [class*='endereco']",
+          "attribute": "text"
+        },
+        {
+          "name": "modality",
+          "selector": ".modalidade, .tipo-leilao, [class*='modalidade']",
+          "attribute": "text"
+        },
+        {
+          "name": "auctionDate",
+          "selector": ".data-leilao, .data, [class*='data']",
+          "attribute": "text",
+          "transform": "date"
+        },
+        {
+          "name": "editalUrl",
+          "selector": "a[href*='edital'], a[href*='pdf'], a[href*='documento']",
+          "attribute": "href"
+        }
+      ]
+    }
+  },
+  "images": {
+    "cacheDir": ".cache/images/vip-leiloes",
+    "maxSizeBytes": 10485760,
+    "allowedFormats": ["jpg", "jpeg", "png", "webp"],
+    "parallelDownloads": 4,
+    "timeoutMs": 20000,
+    "optimize": {
+      "maxWidth": 1920,
+      "maxHeight": 1080,
+      "quality": 80,
+      "format": "webp"
+    }
+  },
+  "rateLimit": {
+    "requestsPerWindow": 30,
+    "windowMs": 60000,
+    "delayMs": 2000
+  },
+  "headers": {
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+    "Accept-Language": "pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7",
+    "Referer": "https://www.leilaovip.com.br/"
+  },
+  "fallback": {
+    "listingSelectors": [
+      ".card-evento",
+      ".evento-card",
+      ".item-evento",
+      "[class*='evento']"
+    ],
+    "detailSelectors": [
+      ".lote-item",
+      ".item-lote",
+      ".card-lote",
+      "table tbody tr",
+      ".linha-lote"
+    ],
+    "userAgents": [
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:121.0) Gecko/20100101 Firefox/121.0",
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+    ]
+  }
+}
