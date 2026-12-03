@@ -3,6 +3,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Building2, Gavel, ExternalLink, Scale } from "lucide-react";
 import { formatNumber } from "@/lib/utils";
 
+export const dynamic = "force-dynamic";
+
 interface InstitutionSummary {
   source: string;
   label: string;

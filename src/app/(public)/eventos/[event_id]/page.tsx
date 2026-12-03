@@ -23,6 +23,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     day: "2-digit",
     month: "long",
     year: "numeric",
+    timeZone: "UTC",
   });
 
   return {

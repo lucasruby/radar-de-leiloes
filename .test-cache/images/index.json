@@ -1,0 +1,86 @@
+{
+  "http://localhost:55346/test.jpg": {
+    "localPath": ".test-cache\\images\\wot32w.jpg",
+    "url": "http://localhost:55346/test.jpg",
+    "downloadedAt": 1796246639519,
+    "size": 70,
+    "mimeType": "image/jpeg"
+  },
+  "http://localhost:55497/test.jpg": {
+    "localPath": ".test-cache\\images\\p1lee3.jpg",
+    "url": "http://localhost:55497/test.jpg",
+    "downloadedAt": 1796247120599,
+    "size": 70,
+    "mimeType": "image/jpeg"
+  },
+  "http://localhost:56775/test.jpg": {
+    "localPath": ".test-cache\\images\\li2igp.jpg",
+    "url": "http://localhost:56775/test.jpg",
+    "downloadedAt": 1796249484948,
+    "size": 70,
+    "mimeType": "image/jpeg"
+  },
+  "http://localhost:57413/test.jpg": {
+    "localPath": ".test-cache\\images\\i1d0fb.jpg",
+    "url": "http://localhost:57413/test.jpg",
+    "downloadedAt": 1796255462867,
+    "size": 70,
+    "mimeType": "image/jpeg"
+  },
+  "http://localhost:58190/test.jpg": {
+    "localPath": ".test-cache\\images\\qtz5pk.jpg",
+    "url": "http://localhost:58190/test.jpg",
+    "downloadedAt": 1796256213950,
+    "size": 70,
+    "mimeType": "image/jpeg"
+  },
+  "http://localhost:58238/test.jpg": {
+    "localPath": ".test-cache\\images\\vtcmfb.jpg",
+    "url": "http://localhost:58238/test.jpg",
+    "downloadedAt": 1796256446879,
+    "size": 70,
+    "mimeType": "image/jpeg"
+  },
+  "http://localhost:58890/test.jpg": {
+    "localPath": ".test-cache\\images\\t9627z.jpg",
+    "url": "http://localhost:58890/test.jpg",
+    "downloadedAt": 1796258211540,
+    "size": 70,
+    "mimeType": "image/jpeg"
+  },
+  "http://localhost:59037/test.jpg": {
+    "localPath": ".test-cache\\images\\xcddel.jpg",
+    "url": "http://localhost:59037/test.jpg",
+    "downloadedAt": 1796259897568,
+    "size": 70,
+    "mimeType": "image/jpeg"
+  },
+  "http://localhost:59147/test.jpg": {
+    "localPath": ".test-cache\\images\\5rd5q5.jpg",
+    "url": "http://localhost:59147/test.jpg",
+    "downloadedAt": 1796260728314,
+    "size": 70,
+    "mimeType": "image/jpeg"
+  },
+  "http://localhost:59150/test.jpg": {
+    "localPath": ".test-cache\\images\\17hza3.jpg",
+    "url": "http://localhost:59150/test.jpg",
+    "downloadedAt": 1796260754268,
+    "size": 70,
+    "mimeType": "image/jpeg"
+  },
+  "http://localhost:59183/test.jpg": {
+    "localPath": ".test-cache\\images\\t2yjaz.jpg",
+    "url": "http://localhost:59183/test.jpg",
+    "downloadedAt": 1796262304176,
+    "size": 70,
+    "mimeType": "image/jpeg"
+  },
+  "http://localhost:59294/test.jpg": {
+    "localPath": ".test-cache\\images\\b45c78.jpg",
+    "url": "http://localhost:59294/test.jpg",
+    "downloadedAt": 1796262806468,
+    "size": 70,
+    "mimeType": "image/jpeg"
+  }
+}

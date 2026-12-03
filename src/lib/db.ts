@@ -7,9 +7,18 @@ const globalForPrisma = globalThis as unknown as {
   pool: Pool | undefined;
 };
 
+// Use DIRECT_URL for better reliability (Neon pooler can have issues)
+const connectionString = process.env.DIRECT_URL || process.env.DATABASE_URL;
+
 const pool =
   globalForPrisma.pool ??
-  new Pool({ connectionString: process.env.DATABASE_URL });
+  new Pool({
+    connectionString,
+    ssl: { rejectUnauthorized: false },
+    max: 10,
+    idleTimeoutMillis: 30000,
+    connectionTimeoutMillis: 10000,
+  });
 
 const adapter = new PrismaPg(pool);
 

@@ -232,9 +232,40 @@ function mapSuperbidToLot(offer: SuperbidOffer) {
   const auction = offer.auction;
   const offerDetail = offer.offerDetail;
 
-  // Extrair imagens
-  const images = product?.galleryJson?.map(g => g.link) || [];
-  const mainImage = product?.thumbnailUrl || images[0] || null;
+  // Extrair imagens do galleryJson - priorizar highlight=true e tentar versões de alta resolução
+  const galleryImages = product?.galleryJson || [];
+
+  // Ordenar: highlight primeiro, depois por contentType (preferir image/*), depois manter ordem
+  const sortedGallery = [...galleryImages].sort((a, b) => {
+    if (a.highlight && !b.highlight) return -1;
+    if (!a.highlight && b.highlight) return 1;
+    return 0;
+  });
+
+  // Extrair URLs das imagens, tentando obter versões de maior resolução
+  const images = sortedGallery
+    .filter(g => g.link && g.contentType?.startsWith('image/'))
+    .map(g => {
+      let url = g.link;
+      // Tentar obter versão de alta resolução se for URL do Superbid
+      // URLs do Superbid costumam ter padrões como /imagens/ ou /thumbs/
+      if (url.includes('superbid.net') || url.includes('superbid.com')) {
+        // Substituir thumb/pequena por versão grande se possível
+        url = url
+          .replace(/\/thumbs?\//, '/imagens/')
+          .replace(/\/small\//, '/large/')
+          .replace(/\/(\d+)x(\d+)\//, '/1920x1080/')
+          .replace(/_thumb(\.[^.]+)$/, '$1')
+          .replace(/_small(\.[^.]+)$/, '_large$1');
+      }
+      return url;
+    });
+
+  // Remover duplicatas mantendo ordem
+  const uniqueImages = [...new Set(images)];
+
+  // Imagem principal: primeira do gallery (highlight) ou thumbnailUrl
+  const mainImage = uniqueImages[0] || product?.thumbnailUrl || null;
 
   // Localização - tentar product.location primeiro, depois auction.address
   const state = product?.location?.state || auction?.address?.stateCode || '';

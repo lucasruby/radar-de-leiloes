@@ -3,7 +3,7 @@
 import { useState, useMemo } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { cn, formatCurrency, formatDate, formatPercent, getAssetTypeLabel, getSourceLabel, getSourceUrl } from "@/lib/utils";
+import { cn, formatCurrency, formatDate, formatPercent, getAssetTypeLabel } from "@/lib/utils";
 import { ImageGallery, ProxiedImage } from "@/components/lots/image-gallery";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
@@ -17,7 +17,6 @@ import {
   MapPin,
   Calendar,
   Tag,
-  ExternalLink,
   Filter,
   ChevronDown,
   ChevronUp,
@@ -176,6 +175,7 @@ export function EventDetailClient({ event }: EventDetailClientProps) {
       day: "2-digit",
       month: "long",
       year: "numeric",
+      timeZone: "UTC",
     });
   };
 
@@ -211,7 +211,6 @@ export function EventDetailClient({ event }: EventDetailClientProps) {
         <div className="relative container mx-auto px-4 py-12 lg:py-20">
           <div className="max-w-6xl mx-auto">
             <div className="mb-4 flex flex-wrap items-center gap-2" data-testid="event-badges">
-              <Badge variant="info">{getSourceLabel(event.source)}</Badge>
               <Badge variant="outline">{event.modality || "online"}</Badge>
               {event.event_type && <Badge variant="outline">{event.event_type}</Badge>}
               {getStatusBadge(event.status).variant && (
@@ -228,7 +227,7 @@ export function EventDetailClient({ event }: EventDetailClientProps) {
             <div className="mb-6 flex flex-wrap items-center gap-4 text-muted-foreground">
               <div className="flex items-center gap-2">
                 <Calendar className="h-5 w-5 shrink-0" aria-hidden="true" />
-                <span className="font-medium">{formatEventDate(event.event_date)}</span>
+                <span className="font-medium" data-testid="event-date">{formatEventDate(event.event_date)}</span>
               </div>
               <div className="flex items-center gap-2">
                 <MapPinIcon className="h-5 w-5 shrink-0" aria-hidden="true" />
@@ -466,9 +465,6 @@ function EventLotCard({ lot, event }: EventLotCardProps) {
 
           {/* Badges */}
           <div className="absolute top-2 left-2 flex flex-col gap-1.5">
-            <Badge variant="info" size="sm">
-              {getSourceLabel(lot.source)}
-            </Badge>
             <Badge variant={isProperty ? "default" : "secondary"} size="sm" data-testid="asset-type">
               {getAssetTypeLabel(assetType)}
             </Badge>
@@ -576,7 +572,6 @@ function EventLotCard({ lot, event }: EventLotCardProps) {
           </Badge>
           <Button variant="ghost" size="sm" className="text-sm text-primary hover:underline">
             Ver detalhes
-            <ExternalLink className="ml-1 h-3.5 w-3.5" aria-hidden="true" />
           </Button>
         </CardFooter>
       </Card>
@@ -616,7 +611,6 @@ function EventLotRow({ lot, event }: EventLotRowProps) {
         <CardContent className="flex-1 p-4 flex flex-col justify-between lg:flex-row lg:items-center">
           <div className="flex-1 min-w-0">
             <div className="mb-2 flex flex-wrap items-center gap-2">
-              <Badge variant="info" size="sm">{getSourceLabel(lot.source)}</Badge>
               <Badge variant={isProperty ? "default" : "secondary"} size="sm" data-testid="asset-type">
                 {getAssetTypeLabel(assetType)}
               </Badge>

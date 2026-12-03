@@ -1,0 +1,13 @@
+{
+  "errors": [
+    "Failed to load resource: the server responded with a status of 500 (Internal Server Error)"
+  ],
+  "eventDateCount": 0,
+  "lotCardCount": 0,
+  "eventBadgesCount": 0,
+  "hasEventDate": false,
+  "hasLotCard": false,
+  "hasEventBadges": false,
+  "hasDateText": false,
+  "contentLength": 172
+}

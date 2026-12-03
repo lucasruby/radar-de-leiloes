@@ -1,9 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { useSession, signIn } from "next-auth/react";
+import { useSession } from "next-auth/react";
 import { useRouter, usePathname } from "next/navigation";
-import { cn, formatCurrency, formatDate, formatPercent, getAssetTypeLabel, getSourceLabel, getSourceUrl, getEditalUrl, getOccupancyLabel, getConditionLabel, getVerdictLabel, getVerdictColor, getVerdictFromScore } from "@/lib/utils";
+import { cn, formatCurrency, formatDate, formatPercent, getAssetTypeLabel, getEditalUrl, getOccupancyLabel, getConditionLabel, getVerdictLabel, getVerdictColor, getVerdictFromScore } from "@/lib/utils";
 import { PropertyPlaceholder, VehiclePlaceholder, getPropertyPlaceholderType, getVehiclePlaceholderType } from "@/components/lots/placeholder-icons";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -100,7 +100,8 @@ export function LotDetailClient({ lot, latestAnalysis }: LotDetailClientProps) {
 
   const handleAnalyze = async () => {
     if (status === "unauthenticated") {
-      signIn("credentials", { callbackUrl: pathname });
+      // Redireciona para página de login com callbackUrl
+      router.push(`/login?callbackUrl=${encodeURIComponent(pathname)}`);
       return;
     }
 
@@ -145,21 +146,8 @@ export function LotDetailClient({ lot, latestAnalysis }: LotDetailClientProps) {
               Voltar à busca
             </a>
             <div className="flex items-center gap-2">
-              {/* Link para a fonte original (evento VIP Leilões, etc.) */}
-              {getSourceUrl(lot) && (
-                <a
-                  href={getSourceUrl(lot)!}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex items-center gap-1.5 text-sm text-primary hover:underline"
-                  title="Ver no site de origem"
-                >
-                  <ExternalLink className="h-4 w-4" aria-hidden="true" />
-                  Ver na fonte
-                </a>
-              )}
-              {/* Link direto para edital PDF se diferente da fonte */}
-              {lot.edital_url && lot.edital_url !== getSourceUrl(lot) && getEditalUrl(lot) && (
+              {/* Link direto para edital PDF */}
+              {lot.edital_url && getEditalUrl(lot) && (
                 <a
                   href={getEditalUrl(lot)!}
                   target="_blank"
@@ -183,7 +171,6 @@ export function LotDetailClient({ lot, latestAnalysis }: LotDetailClientProps) {
             {/* Title & Badges */}
             <div>
               <div className="mb-3 flex flex-wrap items-center gap-2">
-                <Badge variant="info">{getSourceLabel(lot.source)}</Badge>
                 <Badge variant={isProperty ? "default" : "secondary"}>
                   {getAssetTypeLabel(assetType)}
                 </Badge>
@@ -264,20 +251,7 @@ export function LotDetailClient({ lot, latestAnalysis }: LotDetailClientProps) {
                     <dt className="text-sm text-muted-foreground">Modalidade</dt>
                     <dd className="text-lg font-medium capitalize">{lot.auction_modality}</dd>
                   </div>
-                  <div>
-                    <dt className="text-sm text-muted-foreground">Fonte</dt>
-                    <dd className="text-lg font-medium">
-                      {getSourceUrl(lot) ? (
-                        <a href={getSourceUrl(lot)!} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline flex items-center gap-1">
-                          {getSourceLabel(lot.source)}
-                          <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                        </a>
-                      ) : (
-                        getSourceLabel(lot.source)
-                      )}
-                    </dd>
-                  </div>
-                  <div>
+                                    <div>
                     <dt className="text-sm text-muted-foreground">Tipo</dt>
                     <dd className="text-lg font-medium">{getAssetTypeLabel(assetType)}</dd>
                   </div>
@@ -495,19 +469,6 @@ export function LotDetailClient({ lot, latestAnalysis }: LotDetailClientProps) {
                   <CardTitle>Resumo rápido</CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-3">
-                  <div className="flex justify-between text-sm">
-                    <span className="text-muted-foreground">Fonte</span>
-                    <span className="font-medium">
-                      {getSourceUrl(lot) ? (
-                        <a href={getSourceUrl(lot)!} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline flex items-center gap-1">
-                          {getSourceLabel(lot.source)}
-                          <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                        </a>
-                      ) : (
-                        getSourceLabel(lot.source)
-                      )}
-                    </span>
-                  </div>
                   <div className="flex justify-between text-sm">
                     <span className="text-muted-foreground">Tipo</span>
                     <span className="font-medium">{getAssetTypeLabel(assetType)}</span>
@@ -764,7 +725,7 @@ function AnalysisPrompt({
 
         <Button
           onClick={onAnalyze}
-          disabled={isAnalyzing || requiresAuth}
+          disabled={isAnalyzing}
           className="w-full"
           size="lg"
         >

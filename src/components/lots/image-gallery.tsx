@@ -343,12 +343,16 @@ export function ImageGallery({
  * Simple Image component that uses the proxy
  * For cases where you just need a single image without gallery features
  */
+interface ProxiedImageProps extends Omit<React.ImgHTMLAttributes<HTMLImageElement>, "src"> {
+  src?: string | null;
+}
+
 export function ProxiedImage({
   src,
   alt = "",
   className,
   ...props
-}: React.ImgHTMLAttributes<HTMLImageElement> & { src?: string | null }) {
+}: ProxiedImageProps) {
   if (!src) return null;
 
   const getProxyUrl = (imagePath: string): string => {

@@ -8,7 +8,7 @@ interface RateLimitEntry {
   resetAt: number;
 }
 
-interface RateLimitConfig {
+export interface RateLimitConfig {
   windowMs: number;
   maxRequests: number;
   keyPrefix?: string;

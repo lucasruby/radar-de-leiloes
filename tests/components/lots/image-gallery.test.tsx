@@ -38,7 +38,7 @@ describe("ImageGallery", () => {
   it("renders main image when provided", () => {
     render(<ImageGallery mainImage="cache/test.webp" additionalImages={[]} alt="Test image" />);
 
-    const img = screen.getByAltText("Test image (1/1)");
+    const img = screen.getByAltText("Test image (1/1)") as HTMLImageElement;
     expect(img).toBeInTheDocument();
     expect(img.src).toContain("/api/images/cache/test.webp");
   });
@@ -92,7 +92,7 @@ describe("ImageGallery", () => {
     fireEvent.keyDown(document, { key: "ArrowRight" });
 
     await waitFor(() => {
-      const img = screen.getByTestId("lightbox-image");
+      const img = screen.getByTestId("lightbox-image") as HTMLImageElement;
       expect(img.src).toContain("image2.webp");
     });
 
@@ -100,7 +100,7 @@ describe("ImageGallery", () => {
     fireEvent.keyDown(document, { key: "ArrowLeft" });
 
     await waitFor(() => {
-      const img = screen.getByTestId("lightbox-image");
+      const img = screen.getByTestId("lightbox-image") as HTMLImageElement;
       expect(img.src).toContain("image1.webp");
     });
   });
@@ -140,14 +140,14 @@ describe("ImageGallery", () => {
   it("uses proxy URL for local images", () => {
     render(<ImageGallery mainImage="cache/test.webp" additionalImages={[]} alt="Test image" />);
 
-    const img = screen.getByAltText(/Test image/);
+    const img = screen.getByAltText(/Test image/) as HTMLImageElement;
     expect(img.src).toContain("/api/images/cache/test.webp");
   });
 
   it("passes through external URLs unchanged", () => {
     render(<ImageGallery mainImage="https://example.com/image.jpg" additionalImages={[]} alt="Test image" />);
 
-    const img = screen.getByAltText(/Test image/);
+    const img = screen.getByAltText(/Test image/) as HTMLImageElement;
     expect(img.src).toBe("https://example.com/image.jpg");
   });
 
@@ -210,19 +210,19 @@ describe("ProxiedImage", () => {
 
   it("uses proxy for local paths", () => {
     render(<ProxiedImage src="cache/test.webp" alt="Test" />);
-    const img = screen.getByAltText("Test");
+    const img = screen.getByAltText("Test") as HTMLImageElement;
     expect(img.src).toContain("/api/images/cache/test.webp");
   });
 
   it("passes through external URLs", () => {
     render(<ProxiedImage src="https://example.com/image.jpg" alt="Test" />);
-    const img = screen.getByAltText("Test");
+    const img = screen.getByAltText("Test") as HTMLImageElement;
     expect(img.src).toBe("https://example.com/image.jpg");
   });
 
   it("passes through className and other props", () => {
     render(<ProxiedImage src="cache/test.webp" alt="Test" className="custom-class" id="test-img" />);
-    const img = screen.getByAltText("Test");
+    const img = screen.getByAltText("Test") as HTMLImageElement;
     expect(img).toHaveClass("custom-class");
     expect(img).toHaveAttribute("id", "test-img");
   });

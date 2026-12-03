@@ -1,17 +1,15 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
-import { rateLimiter, RATE_LIMIT_CONFIGS, withRateLimit } from "@/lib/security/rate-limiter";
-import { applySecurityHeaders, generateCSP, SECURITY_HEADERS } from "@/lib/security/headers";
+import { rateLimiter, RATE_LIMIT_CONFIGS, RateLimitConfig } from "@/lib/security/rate-limiter";
+import { applySecurityHeaders } from "@/lib/security/headers";
 
 export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
-  const response = NextResponse.next();
-
-  // Aplica headers de segurança em todas as respostas
-  applySecurityHeaders(response, { csp: true, apiType: "private" });
 
   // Rate limiting para APIs
   if (pathname.startsWith("/api/")) {
+    // Em ambiente de teste, usa limites mais altos para evitar falsos positivos
+    const isTestEnv = process.env.PLAYWRIGHT === "1";
     // Determina config de rate limit baseada no endpoint
     let configName: keyof typeof RATE_LIMIT_CONFIGS = "publicRead";
 
@@ -27,7 +25,11 @@ export function middleware(request: NextRequest) {
       configName = "search";
     }
 
-    const config = RATE_LIMIT_CONFIGS[configName];
+    // Em ambiente de teste, usa config com limites mais altos
+    let config: RateLimitConfig = RATE_LIMIT_CONFIGS[configName];
+    if (isTestEnv) {
+      config = { ...config, maxRequests: config.maxRequests * 10, windowMs: config.windowMs };
+    }
     // Chave baseada em IP + user agent (para APIs públicas)
     const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim()
       || request.headers.get("x-real-ip")
@@ -35,6 +37,8 @@ export function middleware(request: NextRequest) {
     const key = `${ip}:${pathname}`;
 
     const result = rateLimiter.check(key, config);
+
+    const response = NextResponse.next();
 
     // Adiciona headers de rate limit
     response.headers.set("X-RateLimit-Limit", config.maxRequests.toString());
@@ -55,13 +59,17 @@ export function middleware(request: NextRequest) {
             "X-RateLimit-Remaining": "0",
             "X-RateLimit-Reset": Math.ceil(result.resetAt / 1000).toString(),
             "Retry-After": Math.ceil((result.resetAt - Date.now()) / 1000).toString(),
-            ...Object.fromEntries(Object.entries(SECURITY_HEADERS)),
-            "Content-Security-Policy": generateCSP(),
           },
         }
       );
     }
+
+    return response;
   }
+
+  // Para rotas não-API: aplica headers de segurança
+  let response: Response = NextResponse.next();
+  response = applySecurityHeaders(response, { csp: true, apiType: "private" });
 
   // Apenas protege a página de perfil (e rotas que começam com /perfil)
   if (pathname.startsWith("/perfil")) {

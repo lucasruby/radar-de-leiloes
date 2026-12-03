@@ -290,6 +290,48 @@ async function main() {
     });
   }
 
+  // Cria evento de teste para E2E tests (com ID fixo para testes)
+  // Pega lotes de ambos os tipos (property e vehicle)
+  const somePropertyLots = await db.lot.findMany({ where: { asset_type: "property" }, take: 7 });
+  const someVehicleLots = await db.lot.findMany({ where: { asset_type: "vehicle" }, take: 3 });
+  const someLots = [...somePropertyLots, ...someVehicleLots];
+
+  const testEventId = "test-event-id-e2e-tests"; // ID fixo para E2E tests
+  const testEvent = await db.event.upsert({
+    where: { event_id: testEventId },
+    update: {},
+    create: {
+      event_id: testEventId,
+      source: "vip-leiloes",
+      source_event_ref: "test-event-1",
+      title: "Leilão VIP Teste - São Paulo",
+      description: "Evento de teste para E2E",
+      image_url: null,
+      event_date: new Date("2025-12-15T10:00:00"),
+      event_type: "judicial",
+      modality: "online",
+      location_city: "São Paulo",
+      location_state: "SP",
+      location_venue: "Online",
+      organizer: "VIP Leilões",
+      organizer_logo: null,
+      status: "active",
+      total_lots: someLots.length,
+      source_url: "https://vipleiloes.com.br/leilao/test-event-1",
+      attributes: {},
+    },
+  });
+
+  // Conecta os lotes ao evento (atualiza event_id nos lotes)
+  if (someLots.length > 0) {
+    await db.lot.updateMany({
+      where: { lot_id: { in: someLots.map(l => l.lot_id) } },
+      data: { event_id: testEventId },
+    });
+  }
+
+  console.log("🎪 Evento de teste criado:", testEvent.event_id);
+
   // Estatísticas
   const totalLots = await db.lot.count();
   const propertyLots = await db.lot.count({ where: { asset_type: "property" } });
@@ -302,6 +344,7 @@ async function main() {
   console.log(`   Veículos: ${vehicleLots}`);
   console.log(`   Estados: ${states.length}`);
   console.log(`   Usuário demo: demo@radarleiloes.com / demo123456`);
+  console.log(`   Evento de teste: ${testEvent.event_id}`);
 }
 
 main()

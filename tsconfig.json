@@ -27,13 +27,21 @@
     },
     "baseUrl": ".",
     "allowJs": true,
-    "skipLibCheck": true
+    "skipLibCheck": true,
+    "types": [
+      "next",
+      "next/image-types/global",
+      "@testing-library/jest-dom",
+      "vitest/globals"
+    ]
   },
   "include": [
     "next-env.d.ts",
     "**/*.ts",
     "**/*.tsx",
-    ".next/types/**/*.ts"
+    ".next/types/**/*.ts",
+    "tests/**/*.ts",
+    "tests/**/*.tsx"
   ],
   "exclude": [
     "node_modules"

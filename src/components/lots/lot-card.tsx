@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { cn, formatCurrency, formatPercent, getAssetTypeLabel, getSourceLabel, getVerdictFromScore, getSourceUrl, getEditalUrl } from "@/lib/utils";
+import { cn, formatCurrency, formatPercent, getAssetTypeLabel, getVerdictFromScore, getEditalUrl } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardFooter } from "@/components/ui/card";
@@ -389,9 +389,6 @@ export function LotCard({ lot, priority = false }: LotCardProps) {
           )}
           {/* Badges overlay */}
           <div className="absolute top-2 left-2 flex flex-col gap-1.5">
-            <Badge variant="info" size="sm">
-              {getSourceLabel(lot.source)}
-            </Badge>
             <Badge
               variant={getAssetBadgeVariant(assetType)}
               size="sm"
@@ -462,9 +459,17 @@ export function LotCard({ lot, priority = false }: LotCardProps) {
           )}
 
           {/* Attributes preview */}
-          <div className="mt-3 flex flex-wrap gap-1.5">
-            {lot.attributes && renderAttributes(assetType, lot.attributes)}
-          </div>
+          {(() => {
+            const attributeBadges = lot.attributes ? renderAttributes(assetType, lot.attributes) : [];
+            if (attributeBadges.length > 0) {
+              return (
+                <div className="mt-3 flex flex-wrap gap-1.5" data-testid="attributes-container">
+                  {attributeBadges}
+                </div>
+              );
+            }
+            return null;
+          })()}
         </CardContent>
 
         <CardFooter className="flex items-center justify-between border-t pt-4">
@@ -480,31 +485,17 @@ export function LotCard({ lot, priority = false }: LotCardProps) {
           >
             {lot.auction_modality}
           </Badge>
-          <div className="flex items-center gap-2">
-            {getSourceUrl(lot) && (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => window.open(getSourceUrl(lot)!, "_blank", "noopener,noreferrer")}
-                className="flex items-center gap-1 text-sm text-primary hover:underline"
-                title="Ver no site de origem"
-              >
-                <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                Ver na fonte
-              </Button>
-            )}
-            {lot.edital_url && lot.edital_url !== getSourceUrl(lot) && getEditalUrl(lot) && (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => window.open(getEditalUrl(lot)!, "_blank", "noopener,noreferrer")}
-                className="flex items-center gap-1 text-sm text-primary hover:underline"
-              >
-                <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                {lot.edital_url.toLowerCase().endsWith(".pdf") ? "Edital oficial" : "Detalhes no site oficial"}
-              </Button>
-            )}
-          </div>
+          {lot.edital_url && getEditalUrl(lot) && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => window.open(getEditalUrl(lot)!, "_blank", "noopener,noreferrer")}
+              className="flex items-center gap-1 text-sm text-primary hover:underline"
+            >
+              <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+              {lot.edital_url.toLowerCase().endsWith(".pdf") ? "Edital oficial" : "Detalhes no site oficial"}
+            </Button>
+          )}
         </CardFooter>
 
         {/* Viability Panel */}
