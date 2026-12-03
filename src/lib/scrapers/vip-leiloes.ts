@@ -260,14 +260,14 @@ async function fetchLotesDoEvento(page: Page, evento: VipEvento, config: VipLeil
 
   try {
     console.log(`    🔍 Acessando detalhes do evento: ${evento.titulo.substring(0, 60)}...`);
-    await page.goto(evento.detalhesUrl, { waitUntil: 'domcontentloaded', timeout: 60000 });
+    await page.goto(evento.detalhesUrl, { waitUntil: 'domcontentloaded', timeout: 90000 });
     await page.waitForTimeout(5000);
 
     // Verificar se tem Cloudflare
     const content = await page.content();
     if (content.includes('challenge') || content.includes('Cloudflare')) {
       console.log(`      ⚠️ Cloudflare detectado, aguardando...`);
-      await page.waitForTimeout(15000);
+      await page.waitForTimeout(20000);
     }
 
     // Primeiro, extrair informações gerais do evento (localização, etc.)
@@ -314,11 +314,13 @@ async function fetchLotesDoEvento(page: Page, evento: VipEvento, config: VipLeil
 
       // Estratégia 1: Procurar por elementos com classe/lote/data-lote
       const selectors = [
+        '.card-anuncio', '.ev-item', '.card-anuncio.card', '.anuncio-item',
         '.lote-item', '.item-lote', '.card-lote', '.lote-card',
         '.produto-lote', '[data-lote]', '[data-id*="lote"]',
         '.lot-item', '.auction-lot', '.item-leilao',
         'table tbody tr', '.row-lote', '.lote-row',
-        '.lista-lotes .item', '.lotes-container .lote'
+        '.lista-lotes .item', '.lotes-container .lote',
+        '.anc-lote'
       ];
 
       for (const selector of selectors) {

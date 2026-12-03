@@ -3,14 +3,13 @@
 // Uso: npx tsx scripts/run-all-scrapers.ts [source] [maxPages] [estado]
 
 import "dotenv/config";
+import { config as dotenvConfig } from "dotenv";
+dotenvConfig({ path: ".env.local", override: true });
 import { ScraperManager, ScraperConfig } from '@/lib/scrapers/scraper-manager';
 import { runSuperbidScraper } from '@/lib/scrapers/superbid-api';
-import { runReceitaFederalScraper } from '@/lib/scrapers/receita-federal-scraper';
 import { runVipLeiloesScraper } from '@/lib/scrapers/vip-leiloes';
 import { runCaixaCsvScraper } from '@/lib/scrapers/caixa-csv';
 import { runSodreSantoroScraper } from '@/lib/scrapers/sodre-santoro';
-import { runFreitasLeiloesScraper } from '@/lib/scrapers/freitas-leiloes';
-import { runZukScraper } from '@/lib/scrapers/zuk';
 import { db } from '@/lib/db';
 
 async function main() {
@@ -22,7 +21,7 @@ async function main() {
   const onlyActive = !args.includes('--all-status');
   const minPrice = args.find(a => a.startsWith('minPrice=')) ? parseFloat(args.find(a => a.startsWith('minPrice='))!.split('=')[1]!) : undefined;
   const maxPrice = args.find(a => a.startsWith('maxPrice=')) ? parseFloat(args.find(a => a.startsWith('maxPrice='))!.split('=')[1]!) : undefined;
-  const categorias = args.find(a => a.startsWith('categorias='))?.split('=')[1]?.split(',') || [];
+  const categorias = (args.find(a => a.startsWith('categorias=')) || args.find(a => a.startsWith('--categorias=')))?.split('=')[1]?.split(',') || [];
 
   console.log('🚀 Radar de Leilões - Scraper Manager');
   console.log('='.repeat(50));
@@ -89,29 +88,6 @@ async function main() {
   });
 
   manager.register({
-    name: 'receita_federal',
-    run: async (config: ScraperConfig) => {
-      const categories = config.categories || ['watches', 'jewelry', 'electronics'];
-      const result = await runReceitaFederalScraper({
-        maxPages: config.maxPages,
-        delayMs: config.delayMs,
-        categories,
-        estado: config.estado,
-        onlyActive: config.onlyActive,
-      });
-
-      return {
-        ...result,
-        source: 'receita_federal',
-        stats: {
-          ...result.stats,
-          totalUpdated: result.stats.totalSaved,
-        },
-      };
-    },
-  });
-
-  manager.register({
     name: 'caixa_csv',
     run: async (config: ScraperConfig) => {
       const result = await runCaixaCsvScraper({
@@ -165,57 +141,12 @@ async function main() {
         estado: config.estado,
         onlyActive: config.onlyActive,
         categorias,
+        maxEventos: 30, // Process more events to get lots from all categories
       });
 
       return {
         ...result,
         source: 'sodre_santoro',
-        stats: {
-          ...result.stats,
-          totalUpdated: result.stats.totalSaved,
-        },
-      };
-    },
-  });
-
-  manager.register({
-    name: 'freitas_leiloes',
-    run: async (config: ScraperConfig) => {
-      const categorias = config.categories || ['imoveis', 'veiculos', 'eletronicos', 'joias', 'moveis'];
-      const result = await runFreitasLeiloesScraper({
-        maxPages: config.maxPages,
-        delayMs: config.delayMs,
-        estado: config.estado,
-        onlyActive: config.onlyActive,
-        categorias,
-      });
-
-      return {
-        ...result,
-        source: 'freitas_leiloes',
-        stats: {
-          ...result.stats,
-          totalUpdated: result.stats.totalSaved,
-        },
-      };
-    },
-  });
-
-  manager.register({
-    name: 'zuk',
-    run: async (config: ScraperConfig) => {
-      const categorias = config.categories || ['imoveis', 'veiculos', 'eletronicos', 'joias', 'moveis'];
-      const result = await runZukScraper({
-        maxPages: config.maxPages,
-        delayMs: config.delayMs,
-        estado: config.estado,
-        onlyActive: config.onlyActive,
-        categorias,
-      });
-
-      return {
-        ...result,
-        source: 'zuk',
         stats: {
           ...result.stats,
           totalUpdated: result.stats.totalSaved,
@@ -240,13 +171,6 @@ async function main() {
     configs.set('superbid', baseConfig);
   }
 
-  if (source === 'all' || source === 'receita_federal' || source === 'receita') {
-    configs.set('receita_federal', {
-      ...baseConfig,
-      categories: ['watches', 'jewelry', 'electronics'],
-    });
-  }
-
   if (source === 'all' || source === 'caixa_csv' || source === 'caixa') {
     configs.set('caixa_csv', {
       ...baseConfig,
@@ -263,20 +187,6 @@ async function main() {
 
   if (source === 'all' || source === 'sodre_santoro' || source === 'sodre') {
     configs.set('sodre_santoro', {
-      ...baseConfig,
-      categories: ['imoveis', 'veiculos', 'eletronicos', 'joias', 'moveis'],
-    });
-  }
-
-  if (source === 'all' || source === 'freitas_leiloes' || source === 'freitas') {
-    configs.set('freitas_leiloes', {
-      ...baseConfig,
-      categories: ['imoveis', 'veiculos', 'eletronicos', 'joias', 'moveis'],
-    });
-  }
-
-  if (source === 'all' || source === 'zuk') {
-    configs.set('zuk', {
       ...baseConfig,
       categories: ['imoveis', 'veiculos', 'eletronicos', 'joias', 'moveis'],
     });

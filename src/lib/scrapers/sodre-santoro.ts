@@ -11,6 +11,7 @@ export interface SodreSantoroConfig {
   estado?: string;
   onlyActive?: boolean;
   categorias?: string[]; // 'imoveis', 'veiculos', 'eletronicos', 'joias', 'moveis', 'outros'
+  maxEventos?: number; // Maximum number of events to process
 }
 
 export interface ScraperResult {
@@ -119,9 +120,23 @@ function parseCurrency(value: string): number {
 
 function parseDate(dateStr: string, timeStr?: string): Date | null {
   if (!dateStr) return null;
-  const match = dateStr.match(/(\d{2})\/(\d{2})\/(\d{4})/);
+  // Handle format "2026-12-03 09:30:00"
+  const match = dateStr.match(/(\d{4})-(\d{2})-(\d{2})/);
   if (match) {
-    const [_, day, month, year] = match;
+    const [_, year, month, day] = match;
+    const date = new Date(`${year}-${month}-${day}`);
+    if (timeStr) {
+      const timeMatch = timeStr.match(/(\d{2}):(\d{2})/);
+      if (timeMatch) {
+        date.setHours(parseInt(timeMatch[1]), parseInt(timeMatch[2]));
+      }
+    }
+    return date;
+  }
+  // Handle format "DD/MM/YYYY"
+  const match2 = dateStr.match(/(\d{2})\/(\d{2})\/(\d{4})/);
+  if (match2) {
+    const [_, day, month, year] = match2;
     const date = new Date(`${year}-${month}-${day}`);
     if (timeStr) {
       const timeMatch = timeStr.match(/(\d{2}):(\d{2})/);
@@ -134,298 +149,254 @@ function parseDate(dateStr: string, timeStr?: string): Date | null {
   return null;
 }
 
-async function fetchEventos(page: Page, config: SodreSantoroConfig): Promise<SodreEvento[]> {
+// Elasticsearch query body for search-lots API - for fetching lots of a specific auction
+const buildSearchBody = (auctionId: string, from: number, size: number) => ({
+  indices: [
+    'veiculos',
+    'materiais',
+    'imoveis',
+    'sucatas',
+    'luxos',
+    'judiciais-veiculos',
+    'judiciais-imoveis',
+    'judiciais-materiais',
+  ],
+  query: {
+    bool: {
+      filter: [
+        {
+          bool: {
+            should: [
+              { bool: { must: [{ term: { auction_status: "online" } }] } },
+              { bool: { must: [{ term: { auction_status: "aberto" } }], must_not: [{ terms: { lot_status_id: [5, 7] } }] } },
+              { bool: { must: [{ term: { auction_status: "encerrado" } }, { terms: { lot_status_id: [6] } }] } },
+            ],
+            minimum_should_match: 1,
+          },
+        },
+        { bool: { should: [{ bool: { must_not: { term: { lot_status_id: 6 } } } }, { bool: { must: [{ term: { lot_status_id: 6 } }, { term: { segment_id: 1 } }] } }], minimum_should_match: 1 } },
+        { bool: { should: [{ bool: { must_not: { term: { lot_test: true } } } }], minimum_should_match: 1 } },
+        { terms: { auction_id: [parseInt(auctionId, 10)] } },
+      ],
+    },
+  },
+  from,
+  size,
+  sort: [{ lot_status_id_order: { order: "asc" } }, { lot_number: { order: "asc" } }],
+});
+
+// Query for fetching active auctions (events)
+const buildEventsQuery = () => ({
+  indices: [
+    'veiculos',
+    'materiais',
+    'imoveis',
+    'sucatas',
+    'luxos',
+    'judiciais-veiculos',
+    'judiciais-imoveis',
+    'judiciais-materiais',
+  ],
+  query: {
+    bool: {
+      filter: [
+        { terms: { auction_status: ["online", "aberto"] } },
+        { bool: { should: [{ bool: { must_not: { term: { lot_test: true } } } }], minimum_should_match: 1 } },
+      ],
+    },
+  },
+  size: 50, // Limit to 50 events
+  sort: [{ lot_status_id_order: { order: "asc" } }],
+});
+
+async function fetchEventosFromAPI(page: Page): Promise<SodreEvento[]> {
   const eventos: SodreEvento[] = [];
-  let currentPage = 1;
-  let hasMore = true;
 
-  while (hasMore && currentPage <= config.maxPages) {
-    console.log(`  📄 Buscando página ${currentPage} de eventos...`);
+  // First, visit the leiloes page to establish session/cookies
+  console.log('  📄 Acessando página de leilões para estabelecer sessão...');
+  await page.goto('https://www.sodresantoro.com.br/leiloes', { waitUntil: 'domcontentloaded', timeout: 60000 });
+  await page.waitForTimeout(3000);
 
-    try {
-      // Sodré Santoro usa paginação em /leiloes?page=X
-      const url = `https://www.sodresantoro.com.br/leiloes?page=${currentPage}`;
-      await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 });
-      await page.waitForTimeout(3000);
+  // Now fetch active auctions via API using the established session
+  try {
+    const response = await page.evaluate(async (body) => {
+      const res = await fetch('https://www.sodresantoro.com.br/api/search-lots', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+        },
+        body: JSON.stringify(body),
+      });
+      return await res.json();
+    }, buildEventsQuery());
 
-      const pageEventos = await page.evaluate(() => {
-        const eventosData: any[] = [];
-
-        // Procurar cards de leilão - Sodré usa estrutura específica
-        const selectors = [
-          '.leilao-card', '.card-leilao', '.auction-card',
-          '[data-leilao]', '.leilao-item', '.item-leilao',
-          'article.leilao', '.leiloes-lista .item'
-        ];
-
-        for (const selector of selectors) {
-          const cards = document.querySelectorAll(selector);
-          if (cards.length > 0) {
-            cards.forEach((card, idx) => {
-              const link = card.querySelector('a[href*="/leilao/"]') as HTMLAnchorElement;
-              const imagem = card.querySelector('img') as HTMLImageElement;
-              const titulo = card.querySelector('h3, h2, .titulo, .title')?.textContent?.trim() || '';
-              const statusEl = card.querySelector('.status, .badge, .tag')?.textContent?.trim() || '';
-              const dataEl = card.querySelector('[data-data], .data, .date')?.textContent?.trim() || '';
-              const localEl = card.querySelector('[data-local], .local, .location, .cidade')?.textContent?.trim() || '';
-
-              if (link?.href) {
-                eventosData.push({
-                  id: link.href.split('/').pop() || '',
-                  titulo,
-                  imageUrl: imagem?.src || '',
-                  status: statusEl,
-                  dataLeilao: dataEl,
-                  cidade: '',
-                  estado: '',
-                  qtdLotes: 0,
-                  codigo: '',
-                  tipo: '',
-                  comitente: '',
-                  detalhesUrl: link.href,
-                });
-              }
-            });
-            if (eventosData.length > 0) break;
-          }
-        }
-
-        // Fallback: procurar qualquer link para leilão
-        if (eventosData.length === 0) {
-          const links = document.querySelectorAll('a[href*="/leilao/"]');
-          links.forEach((link, idx) => {
-            const href = (link as HTMLAnchorElement).href;
-            const titulo = link.textContent?.trim() || link.getAttribute('title') || '';
-            if (titulo.length > 5) {
-              eventosData.push({
-                id: href.split('/').pop() || '',
-                titulo,
-                imageUrl: '',
-                status: '',
-                dataLeilao: '',
-                cidade: '',
-                estado: '',
-                qtdLotes: 0,
-                codigo: '',
-                tipo: '',
-                comitente: '',
-                detalhesUrl: href,
-              });
-            }
+    if (response.results) {
+      for (const lot of response.results) {
+        // Group by auction_id
+        const auctionId = String(lot.auction_id);
+        const existing = eventos.find(e => e.id === auctionId);
+        if (!existing) {
+          eventos.push({
+            id: auctionId,
+            titulo: lot.auction_name || `Leilão ${auctionId}`,
+            imageUrl: '',
+            status: lot.auction_status || '',
+            dataLeilao: lot.auction_date_init || '',
+            horaLeilao: '',
+            qtdLotes: 0,
+            codigo: '',
+            tipo: 'online',
+            comitente: lot.client_name || '',
+            detalhesUrl: `https://www.sodresantoro.com.br/leilao/${auctionId}`,
+            cidade: '',
+            estado: '',
           });
         }
-
-        return eventosData;
-      });
-
-      if (pageEventos.length === 0) {
-        hasMore = false;
-        break;
       }
-
-      console.log(`    Encontrados ${pageEventos.length} eventos na página ${currentPage}`);
-      eventos.push(...pageEventos);
-
-      if (pageEventos.length < 10) {
-        hasMore = false;
-      }
-
-      currentPage++;
-      await new Promise(r => setTimeout(r, config.delayMs));
-    } catch (error) {
-      console.log(`    Erro na página ${currentPage}: ${error}`);
-      break;
     }
+  } catch (e) {
+    console.log(`  ⚠️  Error fetching auctions list: ${e}`);
   }
 
   return eventos;
 }
 
-async function fetchLotesDoEvento(page: Page, evento: SodreEvento, config: SodreSantoroConfig): Promise<SodreLote[]> {
+async function fetchLotesFromAPI(page: Page, evento: SodreEvento, config: SodreSantoroConfig): Promise<SodreLote[]> {
   const lotes: SodreLote[] = [];
 
-  try {
-    console.log(`    🔍 Acessando detalhes do evento: ${evento.titulo.substring(0, 60)}...`);
-    await page.goto(evento.detalhesUrl, { waitUntil: 'domcontentloaded', timeout: 60000 });
-    await page.waitForTimeout(5000);
+  // Visit the event page first to establish proper referrer
+  console.log(`    🔍 Acessando página do evento: ${evento.titulo.substring(0, 60)}...`);
+  await page.goto(evento.detalhesUrl, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  await page.waitForTimeout(2000);
 
-    // Extrair localização do evento
-    const eventoInfo = await page.evaluate(() => {
-      const info: any = { estado: '', cidade: '', endereco: '', bairro: '' };
-      const bodyText = document.body.innerText || '';
+  let from = 0;
+  const size = 48;
+  let hasMore = true;
 
-      const ufMatch = bodyText.match(/\b(AC|AL|AP|AM|BA|CE|DF|ES|GO|MA|MT|MS|MG|PA|PB|PR|PE|PI|RJ|RN|RS|RO|RR|SC|SP|SE|TO)\b/);
-      if (ufMatch) info.estado = ufMatch[1];
+  while (hasMore && lotes.length < (config.maxPages * size)) {
+    try {
+      const searchBody = buildSearchBody(evento.id, from, size);
 
-      const cidadeMatch = bodyText.match(/(?:cidade|município)[\s:]*([A-ZÀ-Ú][a-zà-ú]+(?:\s+[A-ZÀ-Ú][a-zà-ú]+)*)/i);
-      if (cidadeMatch) info.cidade = cidadeMatch[1].trim();
+      const data = await page.evaluate(async (body) => {
+        const res = await fetch('https://www.sodresantoro.com.br/api/search-lots', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json',
+          },
+          body: JSON.stringify(body),
+        });
+        return await res.json();
+      }, searchBody);
 
-      const enderecoMatch = bodyText.match(/(?:endereço|rua|av\.|avenida|praça)[\s:]*([^\n]{10,100})/i);
-      if (enderecoMatch) info.endereco = enderecoMatch[1].trim();
+      if (data.results && data.results.length > 0) {
+        console.log(`    📦 API returned ${data.results.length} lots (total: ${data.total})`);
 
-      const bairroMatch = bodyText.match(/(?:bairro)[\s:]*([^\n]{3,50})/i);
-      if (bairroMatch) info.bairro = bairroMatch[1].trim();
+        for (const lot of data.results) {
+          const categoria = categorizeItem(lot.lot_description || lot.lot_title || '');
 
-      return info;
-    });
-
-    // Buscar lotes na página
-    const pageLotes = await page.evaluate(() => {
-      const lotesData: any[] = [];
-
-      const selectors = [
-        '.lote-item', '.item-lote', '.card-lote', '.lote-card',
-        '.produto-lote', '[data-lote]', '.lote-row',
-        'table tbody tr', '.lista-lotes .item', '.lotes-container .lote'
-      ];
-
-      for (const selector of selectors) {
-        const elements = document.querySelectorAll(selector);
-        if (elements.length > 0) {
-          elements.forEach((el, idx) => {
-            const text = el.textContent?.trim() || '';
-            if (text.length > 15) {
-              const img = el.querySelector('img') as HTMLImageElement;
-              const link = el.querySelector('a[href]') as HTMLAnchorElement;
-
-              const dataAttrs: Record<string, string> = {};
-              el.getAttributeNames().forEach(attr => {
-                if (attr.startsWith('data-')) {
-                  dataAttrs[attr] = el.getAttribute(attr) || '';
-                }
-              });
-
-              lotesData.push({
-                index: idx,
-                html: el.outerHTML,
-                text: text,
-                imageUrl: img?.src || '',
-                link: link?.href || '',
-                dataAttrs,
-              });
-            }
-          });
-          if (lotesData.length > 0) break;
-        }
-      }
-
-      // Fallback: parsear texto
-      if (lotesData.length === 0) {
-        const bodyText = document.body.innerText || '';
-        const lines = bodyText.split('\n').map(l => l.trim()).filter(l => l.length > 20);
-        lines.forEach((line, idx) => {
-          if (line.toLowerCase().includes('lote') || line.match(/^\d+[\.\-\s]/) || line.match(/^[A-Z]\d{1,3}[\s\-\.]/i)) {
-            lotesData.push({ index: idx, html: '', text: line, imageUrl: '', link: '', dataAttrs: {} });
+          if (config.categorias && config.categorias.length > 0 && !config.categorias.includes(categoria)) {
+            continue;
           }
-        });
+
+          // Parse values
+          const valorAvaliacao = lot.bid_initial ? parseFloat(lot.bid_initial) : 0;
+          const valorMinimo = lot.bid_initial ? parseFloat(lot.bid_initial) : 0;
+          const lanceAtual = lot.bid_actual ? parseFloat(lot.bid_actual) : undefined;
+
+          let desconto: number | undefined;
+          if (valorAvaliacao > 0 && valorMinimo > 0) {
+            desconto = Math.round(((valorAvaliacao - valorMinimo) / valorAvaliacao) * 100);
+          }
+
+          // Image URL - use first picture from lot_pictures array
+          let imagemUrl = '';
+          if (lot.lot_pictures && Array.isArray(lot.lot_pictures) && lot.lot_pictures.length > 0) {
+            imagemUrl = lot.lot_pictures[0];
+          }
+
+          // Build description
+          const descParts = [];
+          if (lot.lot_description) descParts.push(lot.lot_description);
+          if (lot.lot_title) descParts.push(lot.lot_title);
+          if (lot.lot_brand) descParts.push(`Marca: ${lot.lot_brand}`);
+          if (lot.lot_model) descParts.push(`Modelo: ${lot.lot_model}`);
+          if (lot.lot_year_model) descParts.push(`Ano: ${lot.lot_year_model}`);
+          if (lot.lot_km) descParts.push(`KM: ${lot.lot_km}`);
+          if (lot.lot_fuel) descParts.push(`Combustível: ${lot.lot_fuel}`);
+          if (lot.lot_transmission) descParts.push(`Transmissão: ${lot.lot_transmission}`);
+          if (lot.lot_optionals && Array.isArray(lot.lot_optionals) && lot.lot_optionals.length > 0) descParts.push(`Opcionais: ${lot.lot_optionals.join(', ')}`);
+          if (lot.lot_location) descParts.push(`Local: ${lot.lot_location}`);
+          if (lot.lot_origin) descParts.push(`Origem: ${lot.lot_origin}`);
+          if (lot.lot_category) descParts.push(`Categoria: ${lot.lot_category}`);
+          if (lot.lot_sinister !== undefined && lot.lot_sinister !== null) descParts.push(`Sinistro: ${lot.lot_sinister}`);
+          if (lot.lot_financeable !== undefined && lot.lot_financeable !== null) descParts.push(`Financiável: ${lot.lot_financeable}`);
+
+          const descricao = descParts.join(' | ') || `Lote ${lot.lot_number} do leilão ${evento.titulo}`;
+
+          const dataLeilao = evento.dataLeilao ? parseDate(evento.dataLeilao, evento.horaLeilao) :
+                            lot.auction_date_init ? new Date(lot.auction_date_init) :
+                            new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+
+          // Extract state/city from location
+          let estado = '';
+          let cidade = '';
+          if (lot.lot_location) {
+            const locMatch = lot.lot_location.match(/^([^,]+),\s*([^/]+)\/?/);
+            if (locMatch) {
+              cidade = locMatch[1].trim();
+              estado = locMatch[2].trim().toUpperCase();
+            } else {
+              // Try to extract UF
+              const ufMatch = lot.lot_location.match(/\b([A-Z]{2})\b/);
+              if (ufMatch) estado = ufMatch[1];
+            }
+          }
+
+          lotes.push({
+            eventoId: evento.id,
+            eventoTitulo: evento.titulo,
+            loteId: `${evento.id}-${lot.lot_number}`,
+            numeroLote: String(lot.lot_number),
+            descricao: descricao.substring(0, 3000),
+            imagemUrl,
+            valorAvaliacao,
+            valorMinimo,
+            lanceAtual,
+            desconto,
+            estado,
+            cidade,
+            bairro: '',
+            endereco: lot.lot_location_address || lot.lot_location || '',
+            modalidade: 'online',
+            dataLeilao,
+            editalUrl: `https://www.sodresantoro.com.br/leilao/${evento.id}/lote/${lot.lot_number}`,
+            categoria,
+            rawData: { lot, evento },
+          });
+        }
+
+        if (data.results.length < size) {
+          hasMore = false;
+        } else {
+          from += size;
+        }
+      } else {
+        hasMore = false;
       }
 
-      return lotesData;
-    });
-
-    console.log(`      Encontrados ${pageLotes.length} lotes potenciais`);
-
-    for (const pl of pageLotes) {
-      try {
-        const categoria = categorizeItem(pl.text);
-        if (config.categorias && config.categorias.length > 0 && !config.categorias.includes(categoria)) {
-          continue;
-        }
-
-        // Extrair valores
-        let valorAvaliacao = 0;
-        let valorMinimo = 0;
-        let lanceAtual: number | undefined;
-
-        if (pl.dataAttrs) {
-          const dataAval = pl.dataAttrs['data-avaliacao'] || pl.dataAttrs['data-valor-avaliacao'] || pl.dataAttrs['data-price'];
-          const dataMin = pl.dataAttrs['data-minimo'] || pl.dataAttrs['data-lance-minimo'] || pl.dataAttrs['data-min-price'];
-          const dataAtual = pl.dataAttrs['data-atual'] || pl.dataAttrs['data-lance-atual'] || pl.dataAttrs['data-current-bid'];
-          if (dataAval) valorAvaliacao = parseCurrency(dataAval);
-          if (dataMin) valorMinimo = parseCurrency(dataMin);
-          if (dataAtual) lanceAtual = parseCurrency(dataAtual);
-        }
-
-        const valorAvaliacaoMatch = pl.text.match(/(?:avalia[çc][ãa]o|valor de avalia[çc][ãa]o|valor\s*avalia)[\s:]*R?\$?\s*([\d.,]+)/i);
-        const valorMinimoMatch = pl.text.match(/(?:lance m[íi]nimo|valor m[íi]nimo|pre[çc]o m[íi]nimo|lance\s*inicial)[\s:]*R?\$?\s*([\d.,]+)/i);
-        const lanceAtualMatch = pl.text.match(/(?:lance atual|maior lance|lance\s*maior)[\s:]*R?\$?\s*([\d.,]+)/i);
-
-        if (valorAvaliacao === 0 && valorAvaliacaoMatch) valorAvaliacao = parseCurrency(valorAvaliacaoMatch[1]);
-        if (valorMinimo === 0 && valorMinimoMatch) valorMinimo = parseCurrency(valorMinimoMatch[1]);
-        if (!lanceAtual && lanceAtualMatch) lanceAtual = parseCurrency(lanceAtualMatch[1]);
-
-        if (valorMinimo === 0 && valorAvaliacao > 0) valorMinimo = Math.round(valorAvaliacao * 0.5);
-
-        let estado = eventoInfo.estado;
-        let cidade = eventoInfo.cidade;
-        let bairro = eventoInfo.bairro;
-        let endereco = eventoInfo.endereco;
-
-        const ufMatch = pl.text.match(/\b(AC|AL|AP|AM|BA|CE|DF|ES|GO|MA|MT|MS|MG|PA|PB|PR|PE|PI|RJ|RN|RS|RO|RR|SC|SP|SE|TO)\b/);
-        if (ufMatch) estado = ufMatch[1];
-
-        const cidadeMatch = pl.text.match(/(?:cidade|município)[\s:]*([A-ZÀ-Ú][a-zà-ú]+(?:\s+[A-ZÀ-Ú][a-zà-ú]+)*)/i);
-        if (cidadeMatch) cidade = cidadeMatch[1].trim();
-
-        const bairroMatch = pl.text.match(/(?:bairro)[\s:]*([^\n]{3,50})/i);
-        if (bairroMatch) bairro = bairroMatch[1].trim();
-
-        const enderecoMatch = pl.text.match(/(?:endereço|rua|av\.|avenida|praça)[\s:]*([^\n]{10,100})/i);
-        if (enderecoMatch) endereco = enderecoMatch[1].trim();
-
-        const loteNumMatch = pl.text.match(/(?:lote|LOTE|Lote)[\s:]*([A-Z]?\d+)/i) || pl.text.match(/^([A-Z]?\d{1,4})[\s\-\.]/) || pl.text.match(/\b([A-Z]\d{1,3})\b/);
-        const numeroLote = loteNumMatch ? loteNumMatch[1] : `L${pl.index + 1}`;
-
-        const dataLeilao = parseDate(evento.dataLeilao, evento.horaLeilao) || new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
-
-        let desconto: number | undefined;
-        if (valorAvaliacao > 0 && valorMinimo > 0) {
-          desconto = Math.round(((valorAvaliacao - valorMinimo) / valorAvaliacao) * 100);
-        }
-
-        let imagemUrl = pl.imageUrl;
-        if (!imagemUrl && pl.html) {
-          const imgMatch = pl.html.match(/<img[^>]+src=["']([^"']+)["']/i);
-          if (imgMatch) imagemUrl = imgMatch[1];
-        }
-
-        let editalUrl = '';
-        if (pl.link && pl.link.includes('lote')) editalUrl = pl.link;
-
-        lotes.push({
-          eventoId: evento.id,
-          eventoTitulo: evento.titulo,
-          loteId: `${evento.id}-${numeroLote}`,
-          numeroLote,
-          descricao: pl.text.substring(0, 3000),
-          imagemUrl,
-          valorAvaliacao,
-          valorMinimo,
-          lanceAtual,
-          desconto,
-          estado,
-          cidade,
-          bairro,
-          endereco,
-          modalidade: evento.tipo || 'online',
-          dataLeilao,
-          editalUrl,
-          categoria,
-          rawData: { ...pl, evento, eventoInfo }
-        });
-      } catch (e) {
-        console.log(`      Erro ao processar lote: ${e}`);
-      }
+      await new Promise(r => setTimeout(r, config.delayMs));
+    } catch (e) {
+      console.log(`    ⚠️  Error fetching lots: ${e}`);
+      hasMore = false;
     }
-
-  } catch (error) {
-    console.log(`    Erro ao buscar lotes do evento: ${error}`);
   }
 
   return lotes;
 }
 
-async function saveLote(loteData: SodreLote, imageHandler?: ImageHandler, page?: Page): Promise<boolean> {
+async function saveLote(loteData: SodreLote, imageHandler?: ImageHandler): Promise<boolean> {
   try {
     const sourceLotRef = `SODRE-${loteData.eventoId}-${loteData.numeroLote}`;
 
@@ -457,7 +428,7 @@ async function saveLote(loteData: SodreLote, imageHandler?: ImageHandler, page?:
     let allImages: string[] = [];
     if (imageHandler && loteData.imagemUrl) {
       console.log(`  🖼️  Processando imagem...`);
-      const localPath = await imageHandler.processImage(loteData.imagemUrl, page);
+      const localPath = await imageHandler.processImage(loteData.imagemUrl);
       if (localPath) {
         processedImageUrl = localPath;
         allImages = [localPath];
@@ -531,7 +502,7 @@ export async function runSodreSantoroScraper(config: SodreSantoroConfig): Promis
   let browser: Browser | null = null;
 
   try {
-    console.log('🚀 Iniciando scraper Sodré Santoro...');
+    console.log('🚀 Iniciando scraper Sodré Santoro (API mode)...');
     console.log(`📄 Máximo de páginas: ${config.maxPages}`);
     if (config.estado) console.log(`🗺️  Estado: ${config.estado}`);
     if (config.categorias) console.log(`📦 Categorias: ${config.categorias.join(', ')}`);
@@ -565,24 +536,25 @@ export async function runSodreSantoroScraper(config: SodreSantoroConfig): Promis
       optimize: { maxWidth: 1920, maxHeight: 1080, quality: 80, format: 'webp' },
     });
 
-    console.log('\n🔐 Acessando site para estabelecer sessão...');
-    await page.goto('https://www.sodresantoro.com.br/leiloes', { waitUntil: 'domcontentloaded', timeout: 60000 });
-    await page.waitForTimeout(5000);
-
-    console.log('\n🔍 Buscando eventos...');
-    const eventos = await fetchEventos(page, config);
+    console.log('\n🔍 Buscando eventos ativos via API...');
+    const eventos = await fetchEventosFromAPI(page);
 
     if (eventos.length === 0) {
-      result.errors.push({ step: 'fetch_eventos', message: 'Nenhum evento encontrado' });
+      result.errors.push({ step: 'fetch_eventos', message: 'Nenhum evento encontrado via API' });
       return result;
     }
 
-    console.log(`✅ Total de eventos encontrados: ${eventos.length}`);
+    // Limit number of events to process
+    const maxEventos = config.maxEventos || 10;
+    const eventosToProcess = eventos.slice(0, maxEventos);
+    console.log(`✅ Total de eventos encontrados: ${eventos.length}, processando: ${eventosToProcess.length}`);
 
     let totalLotes = 0;
-    for (const evento of eventos) {
+    for (const evento of eventosToProcess) {
       try {
-        const lotes = await fetchLotesDoEvento(page, evento, config);
+        console.log(`\n📋 Processando evento: ${evento.titulo.substring(0, 80)} (ID: ${evento.id})`);
+
+        const lotes = await fetchLotesFromAPI(page, evento, config);
 
         if (lotes.length === 0) {
           console.log(`    ⚠️ Nenhum lote encontrado para este evento`);
@@ -595,7 +567,7 @@ export async function runSodreSantoroScraper(config: SodreSantoroConfig): Promis
           totalLotes++;
           result.stats.totalFound++;
 
-          const saved = await saveLote(lote, imageHandler, page);
+          const saved = await saveLote(lote, imageHandler);
           if (saved) {
             result.stats.totalSaved++;
           } else {
@@ -622,7 +594,7 @@ export async function runSodreSantoroScraper(config: SodreSantoroConfig): Promis
 
     result.success = result.stats.totalSaved > 0;
 
-    console.log('\n✅ Scraping Sodré Santoro concluído!');
+    console.log('\n✅ Scraping Sodré Santoro (API) concluído!');
     console.log(`   Eventos processados: ${eventos.length}`);
     console.log(`   Total de lotes encontrados: ${totalLotes}`);
     console.log(`   Lotes salvos: ${result.stats.totalSaved}`);
@@ -642,6 +614,7 @@ export async function runSodreSantoroScraper(config: SodreSantoroConfig): Promis
 
 export const defaultSodreConfig: SodreSantoroConfig = {
   maxPages: 10,
-  delayMs: 2000,
+  delayMs: 1000,
   onlyActive: true,
+  maxEventos: 10,
 };

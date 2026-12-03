@@ -60,3 +60,4 @@ playwright-report/
 # Turbo
 .turbo/
 .vercel
+.env*

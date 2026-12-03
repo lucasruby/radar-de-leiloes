@@ -144,8 +144,8 @@ export function calculateViability(input: ViabilityInput): ViabilityResult {
       total: round2(extra_total),
     },
     total_cost: round2(total_cost),
-    appraisal_pct: round2(appraisal_pct),
-    roi_pct: roi_pct ? round2(roi_pct) : undefined,
+    appraisal_pct: round2_pct(appraisal_pct),
+    roi_pct: roi_pct ? round2_pct(roi_pct) : undefined,
     break_even_months,
   };
 }
@@ -186,9 +186,21 @@ function zeroResult(): ViabilityResult {
   };
 }
 
-/** Arredonda para 2 casas decimais */
+/** Valor máximo permitido para Decimal(15,2) = 999,999,999,999.99 */
+const MAX_DECIMAL_15_2 = 999_999_999_999.99;
+/** Valor máximo permitido para Decimal(5,2) = 999.99 */
+const MAX_DECIMAL_5_2 = 999.99;
+
+/** Arredonda para 2 casas decimais e limita ao máximo do Decimal(15,2) */
 function round2(n: number): number {
-  return Math.round(n * 100) / 100;
+  const rounded = Math.round(n * 100) / 100;
+  return Math.min(rounded, MAX_DECIMAL_15_2);
+}
+
+/** Arredonda para 2 casas decimais e limita ao máximo do Decimal(5,2) */
+function round2_pct(n: number): number {
+  const rounded = Math.round(n * 100) / 100;
+  return Math.min(rounded, MAX_DECIMAL_5_2);
 }
 
 /**

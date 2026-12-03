@@ -1,26 +1,25 @@
 /**
- * Universal Image Handler
- * Download, cache, otimização e fallback de imagens
+ * Universal Image Handler - Vercel Blob Version
+ * Download, otimização e upload para Vercel Blob (persistente na Vercel)
  */
 
-import * as fs from "fs";
-import * as path from "path";
 import { chromium, type Page } from "playwright";
+import { put, del, head } from "@vercel/blob";
 import type { ImageConfig, Logger } from "./types";
 
-interface CachedImage {
-  localPath: string;
+interface BlobImage {
   url: string;
-  downloadedAt: number;
+  pathname: string;
+  contentType: string;
   size: number;
-  mimeType: string;
+  uploadedAt: number;
 }
 
 export class ImageHandler {
   private config: Required<ImageConfig>;
-  private cache: Map<string, CachedImage> = new Map();
+  private cache: Map<string, BlobImage> = new Map();
   private logger?: Logger;
-  private cacheIndexPath: string;
+  private blobToken: string;
 
   constructor(config: ImageConfig, logger?: Logger) {
     this.config = {
@@ -33,35 +32,13 @@ export class ImageHandler {
       optimize: config.optimize || { maxWidth: 1920, maxHeight: 1080, quality: 80, format: "webp" },
     };
     this.logger = logger;
-    this.cacheIndexPath = path.join(this.config.cacheDir, "index.json");
-    this.loadCacheIndex();
-  }
+    this.blobToken = process.env.BLOB_READ_WRITE_TOKEN || "";
 
-  /** Carrega índice de cache do disco */
-  private loadCacheIndex(): void {
-    try {
-      if (fs.existsSync(this.cacheIndexPath)) {
-        const data = JSON.parse(fs.readFileSync(this.cacheIndexPath, "utf-8"));
-        for (const [url, entry] of Object.entries(data)) {
-          this.cache.set(url, entry as CachedImage);
-        }
-        this.logger?.debug(`Cache de imagens carregado: ${this.cache.size} entradas`);
-      }
-    } catch (e) {
-      this.logger?.warn("Falha ao carregar cache de imagens", { error: String(e) });
-    }
-  }
-
-  /** Salva índice de cache no disco */
-  private saveCacheIndex(): void {
-    try {
-      if (!fs.existsSync(this.config.cacheDir)) {
-        fs.mkdirSync(this.config.cacheDir, { recursive: true });
-      }
-      const data = Object.fromEntries(this.cache);
-      fs.writeFileSync(this.cacheIndexPath, JSON.stringify(data, null, 2));
-    } catch (e) {
-      this.logger?.warn("Falha ao salvar cache de imagens", { error: String(e) });
+    // On Vercel, @vercel/blob uses OIDC automatically when Blob store is connected
+    // So we don't strictly need the token in production
+    const isVercel = process.env.VERCEL === "1";
+    if (!this.blobToken && !isVercel) {
+      this.logger?.warn("BLOB_READ_WRITE_TOKEN não configurado - imagens não serão persistidas na Vercel Blob");
     }
   }
 
@@ -89,20 +66,12 @@ export class ImageHandler {
   }
 
   /** Baixa uma única imagem */
-  async downloadImage(url: string, page?: Page): Promise<string | null> {
-    // Verifica cache
-    const cached = this.cache.get(url);
-    if (cached && fs.existsSync(cached.localPath)) {
-      this.logger?.debug("Imagem servida do cache", { url });
-      return cached.localPath;
-    }
-
+  async downloadImage(url: string, page?: Page): Promise<Buffer | null> {
     try {
       let buffer: Buffer;
       let mimeType = "image/jpeg";
 
       if (page) {
-        // Usa o contexto do Playwright (mantém cookies/sessão)
         const response = await page.request.get(url, {
           timeout: this.config.timeoutMs,
         });
@@ -114,7 +83,6 @@ export class ImageHandler {
         buffer = await response.body();
         mimeType = response.headers()["content-type"] || "image/jpeg";
       } else {
-        // Fallback: fetch nativo
         const controller = new AbortController();
         const timeout = setTimeout(() => controller.abort(), this.config.timeoutMs);
 
@@ -136,122 +104,140 @@ export class ImageHandler {
         mimeType = response.headers.get("content-type") || "image/jpeg";
       }
 
-      // Valida tamanho
       if (buffer.length > this.config.maxSizeBytes) {
         throw new Error(`Imagem muito grande: ${buffer.length} bytes`);
       }
 
-      // Valida formato
       const ext = this.getExtension(url, mimeType);
       if (!this.config.allowedFormats.includes(ext)) {
         throw new Error(`Formato não permitido: ${ext}`);
       }
 
-      // Salva arquivo
-      const filename = `${this.hashUrl(url)}.${ext}`;
-      const localPath = path.join(this.config.cacheDir, filename);
-
-      if (!fs.existsSync(this.config.cacheDir)) {
-        fs.mkdirSync(this.config.cacheDir, { recursive: true });
-      }
-
-      fs.writeFileSync(localPath, buffer);
-
-      // Atualiza cache
-      const entry: CachedImage = {
-        localPath,
-        url,
-        downloadedAt: Date.now(),
-        size: buffer.length,
-        mimeType,
-      };
-      this.cache.set(url, entry);
-      this.saveCacheIndex();
-
-      this.logger?.debug("Imagem baixada", { url, size: buffer.length, path: localPath });
-      return localPath;
+      return buffer;
     } catch (error) {
       this.logger?.warn("Falha ao baixar imagem", { url, error: String(error) });
       return null;
     }
   }
 
-  /** Baixa múltiplas imagens em paralelo com controle de concorrência */
-  async downloadImages(urls: string[], page?: Page): Promise<Map<string, string | null>> {
-    const results = new Map<string, string | null>();
-    const queue = [...urls];
-    const running = new Set<Promise<void>>();
+  /** Upload para Vercel Blob */
+  async uploadToBlob(buffer: Buffer, originalUrl: string, mimeType: string): Promise<string | null> {
+    // Read credentials at call time to ensure dotenv has loaded
+    const blobToken = process.env.BLOB_READ_WRITE_TOKEN || "";
+    const oidcToken = process.env.VERCEL_OIDC_TOKEN || "";
+    const storeId = process.env.BLOB_STORE_ID || "";
+    const isVercel = process.env.VERCEL === "1";
 
-    const worker = async () => {
-      while (queue.length > 0) {
-        const url = queue.shift()!;
-        try {
-          const localPath = await this.downloadImage(url, page);
-          results.set(url, localPath);
-        } catch (e) {
-          results.set(url, null);
-        }
-      }
-    };
+    const useOidc = !!(oidcToken && storeId);
+    console.log(`[ImageHandler] uploadToBlob called: useOidc=${useOidc}, hasToken=${!!blobToken}, isVercel=${isVercel}, url=${originalUrl.substring(0, 50)}...`);
 
-    // Inicia workers
-    for (let i = 0; i < Math.min(this.config.parallelDownloads, urls.length); i++) {
-      running.add(worker());
+    // On Vercel, @vercel/blob uses OIDC automatically when Blob store is connected
+    // For local dev, use OIDC token if available, otherwise fall back to read-write token
+    if (!useOidc && !blobToken && !isVercel) {
+      console.log(`[ImageHandler] No blob credentials, skipping upload`);
+      this.logger?.debug("Credenciais Blob não configuradas, pulando upload", { url: originalUrl });
+      return null;
     }
 
-    await Promise.all(running);
-    return results;
+    try {
+      const ext = this.getExtension(originalUrl, mimeType);
+      const filename = `${this.hashUrl(originalUrl)}.${ext}`;
+      const pathname = `lots/${filename}`;
+
+      // Build options for head/put - use OIDC when available
+      const baseOptions: any = {
+        access: "public",
+        contentType: mimeType,
+        addRandomSuffix: false,
+      };
+
+      if (useOidc) {
+        baseOptions.oidcToken = oidcToken;
+        baseOptions.storeId = storeId;
+      } else if (blobToken) {
+        baseOptions.token = blobToken;
+      }
+
+      // Verifica se já existe no Blob
+      try {
+        const existing = await head(pathname, baseOptions);
+        if (existing) {
+          console.log(`[ImageHandler] Image already exists in Blob: ${existing.url}`);
+          this.logger?.debug("Imagem já existe no Blob", { url: existing.url });
+          return existing.url;
+        }
+      } catch (e) {
+        console.log(`[ImageHandler] Image not in Blob, will upload: ${e}`);
+        // Não existe, continua para upload
+      }
+
+      console.log(`[ImageHandler] Uploading to Blob: ${pathname}`);
+      const blob = await put(pathname, buffer, baseOptions);
+      console.log(`[ImageHandler] Upload successful: ${blob.url}`);
+
+      // Cache em memória
+      this.cache.set(originalUrl, {
+        url: blob.url,
+        pathname: blob.pathname,
+        contentType: mimeType,
+        size: buffer.length,
+        uploadedAt: Date.now(),
+      });
+
+      this.logger?.debug("Imagem subida para Vercel Blob", { url: blob.url, size: buffer.length });
+      return blob.url;
+    } catch (error) {
+      this.logger?.warn("Falha ao subir para Vercel Blob", { url: originalUrl, error: String(error) });
+      return null;
+    }
   }
 
-  /** Otimiza imagem local (redimensiona, converte) - usa Sharp se disponível */
-  async optimizeImage(localPath: string): Promise<string> {
-    // Tenta usar Sharp se instalado
+  /** Processa imagem completa: download + upload para Blob */
+  async processImage(url: string, page?: Page): Promise<string | null> {
+    // Verifica cache em memória
+    const cached = this.cache.get(url);
+    if (cached) {
+      return cached.url;
+    }
+
+    const buffer = await this.downloadImage(url, page);
+    if (!buffer) return null;
+
+    // Determina mime type
+    let mimeType = "image/jpeg";
     try {
       const sharp = await import("sharp").catch(() => null);
-      if (!sharp) return localPath;
-
-      const format = this.config.optimize.format || "webp";
-      const optimizedPath = localPath.replace(/\.[^.]+$/, `.optimized.${format}`);
-
-      await sharp.default(localPath)
-        .resize(this.config.optimize.maxWidth, this.config.optimize.maxHeight, {
-          fit: "inside",
-          withoutEnlargement: true,
-        })
-        .toFormat(format, { quality: this.config.optimize.quality || 80 })
-        .toFile(optimizedPath);
-
-      // Se otimizado for menor, substitui
-      const originalSize = fs.statSync(localPath).size;
-      const optimizedSize = fs.statSync(optimizedPath).size;
-
-      if (optimizedSize < originalSize) {
-        fs.unlinkSync(localPath);
-        fs.renameSync(optimizedPath, localPath);
-        this.logger?.debug("Imagem otimizada", { originalSize, optimizedSize, path: localPath });
-      } else {
-        fs.unlinkSync(optimizedPath);
+      if (sharp) {
+        const metadata = await sharp.default(buffer).metadata();
+        mimeType = `image/${metadata.format || "jpeg"}`;
       }
-
-      return localPath;
-    } catch (e) {
-      this.logger?.debug("Sharp não disponível ou falha na otimização", { error: String(e) });
-      return localPath;
+    } catch {
+      // ignora
     }
+
+    // Otimiza se sharp disponível
+    let finalBuffer = buffer;
+    try {
+      const sharp = await import("sharp").catch(() => null);
+      if (sharp && this.config.optimize) {
+        finalBuffer = await sharp.default(buffer)
+          .resize(this.config.optimize.maxWidth, this.config.optimize.maxHeight, {
+            fit: "inside",
+            withoutEnlargement: true,
+          })
+          .toFormat(this.config.optimize.format || "webp", { quality: this.config.optimize.quality || 80 })
+          .toBuffer();
+      }
+    } catch {
+      // usa buffer original
+    }
+
+    // Upload para Blob
+    const blobUrl = await this.uploadToBlob(finalBuffer, url, mimeType);
+    return blobUrl;
   }
 
-  /** Processa imagem completa: download + otimização */
-  async processImage(url: string, page?: Page): Promise<string | null> {
-    const localPath = await this.downloadImage(url, page);
-    if (!localPath) return null;
-
-    if (this.config.optimize) {
-      return this.optimizeImage(localPath);
-    }
-    return localPath;
-  }
-
-  /** Processa múltiplas imagens */
+  /** Processa múltiplas imagens em paralelo */
   async processImages(urls: string[], page?: Page): Promise<Map<string, string | null>> {
     const results = new Map<string, string | null>();
     const queue = [...urls];
@@ -261,8 +247,8 @@ export class ImageHandler {
       while (queue.length > 0) {
         const url = queue.shift()!;
         try {
-          const localPath = await this.processImage(url, page);
-          results.set(url, localPath);
+          const blobUrl = await this.processImage(url, page);
+          results.set(url, blobUrl);
         } catch (e) {
           results.set(url, null);
         }
@@ -287,61 +273,55 @@ export class ImageHandler {
     `)}`;
   }
 
-  /** Obtém URL final (local ou placeholder) */
+  /** Obtém URL final (Blob ou placeholder) */
   async getImageUrl(originalUrl: string, page?: Page): Promise<string> {
-    const localPath = await this.processImage(originalUrl, page);
-    if (localPath) {
-      // Retorna path relativo para servir via API ou path absoluto
-      return `file://${path.resolve(localPath)}`;
-    }
+    const blobUrl = await this.processImage(originalUrl, page);
+    if (blobUrl) return blobUrl;
     return this.generatePlaceholder();
   }
 
-  /** Limpa cache antigo */
-  cleanCache(maxAgeDays = 30): number {
-    const maxAge = maxAgeDays * 24 * 60 * 60 * 1000;
-    const now = Date.now();
-    let removed = 0;
+  /** Deleta imagem do Blob */
+  async deleteImage(url: string): Promise<boolean> {
+    const isVercel = process.env.VERCEL === "1";
+    const blobToken = process.env.BLOB_READ_WRITE_TOKEN || "";
+    const oidcToken = process.env.VERCEL_OIDC_TOKEN || "";
+    const storeId = process.env.BLOB_STORE_ID || "";
+    const useOidc = !!(oidcToken && storeId);
 
-    for (const [url, entry] of this.cache.entries()) {
-      if (now - entry.downloadedAt > maxAge) {
-        try {
-          if (fs.existsSync(entry.localPath)) {
-            fs.unlinkSync(entry.localPath);
-          }
-          this.cache.delete(url);
-          removed++;
-        } catch (e) {
-          this.logger?.warn("Falha ao remover cache antigo", { url, error: String(e) });
-        }
+    if (!useOidc && !blobToken && !isVercel) return false;
+
+    const cached = this.cache.get(url);
+    if (!cached) return false;
+
+    try {
+      const delOptions: any = {};
+      if (useOidc) {
+        delOptions.oidcToken = oidcToken;
+        delOptions.storeId = storeId;
+      } else if (blobToken) {
+        delOptions.token = blobToken;
       }
+      await del(cached.pathname, delOptions);
+      this.cache.delete(url);
+      this.logger?.debug("Imagem deletada do Blob", { pathname: cached.pathname });
+      return true;
+    } catch (error) {
+      this.logger?.warn("Falha ao deletar do Blob", { error: String(error) });
+      return false;
     }
-
-    if (removed > 0) {
-      this.saveCacheIndex();
-      this.logger?.info(`Cache de imagens limpo: ${removed} entradas removidas`);
-    }
-
-    return removed;
   }
 
-  /** Estatísticas do cache */
-  getStats(): { count: number; totalSize: number; oldestEntry: number | null } {
+  /** Estatísticas */
+  getStats(): { count: number; totalSize: number } {
     let totalSize = 0;
-    let oldest: number | null = null;
-
     for (const entry of this.cache.values()) {
       totalSize += entry.size;
-      if (oldest === null || entry.downloadedAt < oldest) {
-        oldest = entry.downloadedAt;
-      }
     }
-
-    return { count: this.cache.size, totalSize, oldestEntry: oldest };
+    return { count: this.cache.size, totalSize };
   }
 }
 
-/** Instância singleton para uso simples */
+/** Instância singleton */
 let defaultHandler: ImageHandler | null = null;
 
 export function getDefaultImageHandler(config?: ImageConfig, logger?: Logger): ImageHandler {
