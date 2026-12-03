@@ -657,7 +657,7 @@ export async function runCaixaCsvScraper(config: CaixaCsvConfig = {}): Promise<{
         const csvUrl = `${CAIXA_CSV_BASE_URL}${state}.csv`;
 
         // Fetch CSV using Playwright (with session cookies) - with retry
-        let csvText: string;
+        let csvText = "";
         let retries = 3;
         while (retries > 0) {
           try {
@@ -669,6 +669,11 @@ export async function runCaixaCsvScraper(config: CaixaCsvConfig = {}): Promise<{
             console.log(`  ⚠️ Tentativa falhou, tentando novamente... (${retries} restantes)`);
             await new Promise(r => setTimeout(r, 2000));
           }
+        }
+
+        if (!csvText) {
+          console.log(`  ⚠️ Falha ao obter CSV para ${state.toUpperCase()}`);
+          continue;
         }
 
         // Parse CSV
@@ -687,7 +692,7 @@ export async function runCaixaCsvScraper(config: CaixaCsvConfig = {}): Promise<{
         let skippedCount = 0;
         for (const row of rows) {
           try {
-            const lot = mapCsvRowToLot(row, state);
+            const lot = await mapCsvRowToLot(row, state);
 
             if (!lot) {
               continue; // Skip invalid rows

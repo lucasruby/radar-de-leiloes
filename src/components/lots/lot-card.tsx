@@ -5,10 +5,33 @@ import { cn, formatCurrency, formatPercent, getAssetTypeLabel, getSourceLabel, g
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardFooter } from "@/components/ui/card";
-import { Home, Car, MapPin, Calendar, Tag, ExternalLink } from "lucide-react";
+import {
+  Home,
+  Car,
+  MapPin,
+  Calendar,
+  Tag,
+  ExternalLink,
+  Smartphone,
+  Gem,
+  Sofa,
+  Dumbbell,
+  Watch,
+  Package,
+} from "lucide-react";
 import { ScoreGaugeHorizontal } from "@/components/lots/score-gauge";
 import { ViabilityPanel } from "@/components/lots/viability-panel";
-import { PropertyPlaceholder, VehiclePlaceholder, getPropertyPlaceholderType, getVehiclePlaceholderType } from "@/components/lots/placeholder-icons";
+import {
+  PropertyPlaceholder,
+  VehiclePlaceholder,
+  ElectronicsPlaceholder,
+  JewelryPlaceholder,
+  FurniturePlaceholder,
+  SportsPlaceholder,
+  WatchesPlaceholder,
+  OtherPlaceholder,
+  getPlaceholderForAssetType,
+} from "@/components/lots/placeholder-icons";
 
 interface LotCardProps {
   lot: {
@@ -26,6 +49,8 @@ interface LotCardProps {
     auction_date: string | Date;
     auction_modality: string;
     image_url?: string | null;
+    edital_url?: string | null;
+    edital_pdf_path?: string | null;
     attributes: Record<string, unknown>;
     has_analysis?: boolean;
     viabilities?: Array<{
@@ -43,15 +68,296 @@ interface LotCardProps {
   priority?: boolean;
 }
 
+// Asset type specific icons
+function getAssetIcon(assetType: string) {
+  switch (assetType) {
+    case "property":
+      return Home;
+    case "vehicle":
+      return Car;
+    case "electronics":
+      return Smartphone;
+    case "jewelry":
+      return Gem;
+    case "furniture":
+      return Sofa;
+    case "sports":
+      return Dumbbell;
+    case "watches":
+      return Watch;
+    case "other":
+      return Package;
+    default:
+      return Package;
+  }
+}
+
+// Asset type specific badge variants
+function getAssetBadgeVariant(assetType: string): "default" | "secondary" | "outline" | "destructive" | "success" | "warning" | "info" {
+  switch (assetType) {
+    case "property":
+      return "default";
+    case "vehicle":
+      return "secondary";
+    case "electronics":
+      return "info";
+    case "jewelry":
+      return "warning";
+    case "furniture":
+      return "outline";
+    case "sports":
+      return "success";
+    case "watches":
+      return "destructive";
+    case "other":
+      return "outline";
+    default:
+      return "outline";
+  }
+}
+
+// Render attributes based on asset type
+function renderAttributes(assetType: string, attributes: Record<string, unknown>) {
+  const badges: React.ReactNode[] = [];
+
+  switch (assetType) {
+    case "property":
+      if (attributes.area_m2) {
+        badges.push(
+          <Badge variant="outline" size="sm" key="area">
+            {Number(attributes.area_m2).toLocaleString("pt-BR")} m²
+          </Badge>
+        );
+      }
+      if (attributes.bedrooms) {
+        badges.push(
+          <Badge variant="outline" size="sm" key="bedrooms">
+            {Number(attributes.bedrooms)} quartos
+          </Badge>
+        );
+      }
+      if (attributes.property_type) {
+        badges.push(
+          <Badge variant="outline" size="sm" key="property_type">
+            {attributes.property_type as string}
+          </Badge>
+        );
+      }
+      if (attributes.parking_spaces) {
+        badges.push(
+          <Badge variant="outline" size="sm" key="parking">
+            {Number(attributes.parking_spaces)} vagas
+          </Badge>
+        );
+      }
+      break;
+
+    case "vehicle":
+      if (attributes.brand && attributes.model) {
+        badges.push(
+          <Badge variant="outline" size="sm" key="brand_model">
+            {attributes.brand as string} {attributes.model as string}
+          </Badge>
+        );
+      } else if (attributes.brand) {
+        badges.push(
+          <Badge variant="outline" size="sm" key="brand">
+            {attributes.brand as string}
+          </Badge>
+        );
+      }
+      if (attributes.year) {
+        badges.push(
+          <Badge variant="outline" size="sm" key="year">
+            {Number(attributes.year)}
+          </Badge>
+        );
+      }
+      if (attributes.mileage) {
+        badges.push(
+          <Badge variant="outline" size="sm" key="mileage">
+            {Number(attributes.mileage).toLocaleString("pt-BR")} km
+          </Badge>
+        );
+      }
+      if (attributes.fuel_type) {
+        badges.push(
+          <Badge variant="outline" size="sm" key="fuel">
+            {attributes.fuel_type as string}
+          </Badge>
+        );
+      }
+      break;
+
+    case "electronics":
+      if (attributes.brand && attributes.model) {
+        badges.push(
+          <Badge variant="outline" size="sm" key="brand_model">
+            {attributes.brand as string} {attributes.model as string}
+          </Badge>
+        );
+      } else if (attributes.brand) {
+        badges.push(
+          <Badge variant="outline" size="sm" key="brand">
+            {attributes.brand as string}
+          </Badge>
+        );
+      }
+      if (attributes.electronics_type) {
+        badges.push(
+          <Badge variant="outline" size="sm" key="type">
+            {attributes.electronics_type as string}
+          </Badge>
+        );
+      }
+      if (attributes.condition) {
+        badges.push(
+          <Badge variant="outline" size="sm" key="condition">
+            {attributes.condition as string}
+          </Badge>
+        );
+      }
+      break;
+
+    case "jewelry":
+      if (attributes.jewelry_type) {
+        badges.push(
+          <Badge variant="outline" size="sm" key="type">
+            {attributes.jewelry_type as string}
+          </Badge>
+        );
+      }
+      if (attributes.material) {
+        badges.push(
+          <Badge variant="outline" size="sm" key="material">
+            {attributes.material as string}
+          </Badge>
+        );
+      }
+      if (attributes.karat) {
+        badges.push(
+          <Badge variant="outline" size="sm" key="karat">
+            {attributes.karat as string}K
+          </Badge>
+        );
+      }
+      if (attributes.gemstone) {
+        badges.push(
+          <Badge variant="outline" size="sm" key="gemstone">
+            {attributes.gemstone as string}
+          </Badge>
+        );
+      }
+      break;
+
+    case "furniture":
+      if (attributes.furniture_type) {
+        badges.push(
+          <Badge variant="outline" size="sm" key="type">
+            {attributes.furniture_type as string}
+          </Badge>
+        );
+      }
+      if (attributes.material) {
+        badges.push(
+          <Badge variant="outline" size="sm" key="material">
+            {attributes.material as string}
+          </Badge>
+        );
+      }
+      if (attributes.brand) {
+        badges.push(
+          <Badge variant="outline" size="sm" key="brand">
+            {attributes.brand as string}
+          </Badge>
+        );
+      }
+      break;
+
+    case "sports":
+      if (attributes.sports_type) {
+        badges.push(
+          <Badge variant="outline" size="sm" key="type">
+            {attributes.sports_type as string}
+          </Badge>
+        );
+      }
+      if (attributes.brand) {
+        badges.push(
+          <Badge variant="outline" size="sm" key="brand">
+            {attributes.brand as string}
+          </Badge>
+        );
+      }
+      if (attributes.condition) {
+        badges.push(
+          <Badge variant="outline" size="sm" key="condition">
+            {attributes.condition as string}
+          </Badge>
+        );
+      }
+      break;
+
+    case "watches":
+      if (attributes.brand && attributes.model) {
+        badges.push(
+          <Badge variant="outline" size="sm" key="brand_model">
+            {attributes.brand as string} {attributes.model as string}
+          </Badge>
+        );
+      } else if (attributes.brand) {
+        badges.push(
+          <Badge variant="outline" size="sm" key="brand">
+            {attributes.brand as string}
+          </Badge>
+        );
+      }
+      if (attributes.watch_type) {
+        badges.push(
+          <Badge variant="outline" size="sm" key="type">
+            {attributes.watch_type as string}
+          </Badge>
+        );
+      }
+      if (attributes.material) {
+        badges.push(
+          <Badge variant="outline" size="sm" key="material">
+            {attributes.material as string}
+          </Badge>
+        );
+      }
+      break;
+
+    case "other":
+      if (attributes.category) {
+        badges.push(
+          <Badge variant="outline" size="sm" key="category">
+            {attributes.category as string}
+          </Badge>
+        );
+      }
+      if (attributes.brand) {
+        badges.push(
+          <Badge variant="outline" size="sm" key="brand">
+            {attributes.brand as string}
+          </Badge>
+        );
+      }
+      break;
+  }
+
+  return badges;
+}
+
 export function LotCard({ lot, priority = false }: LotCardProps) {
-  const assetType = lot.asset_type as "property" | "vehicle";
-  const isProperty = assetType === "property";
-  const AssetIcon = isProperty ? Home : Car;
+  const assetType = lot.asset_type;
+  const AssetIcon = getAssetIcon(assetType);
   const discount = Number(lot.discount_pct);
   const appraisal = Number(lot.appraisal_value);
   const minimum = Number(lot.minimum_bid);
   const opportunityScore = lot.opportunity_score ?? null;
   const verdict = opportunityScore !== null ? getVerdictFromScore(opportunityScore) : "caution";
+  const { component: PlaceholderComponent, type: placeholderType } = getPlaceholderForAssetType(assetType, lot.attributes);
 
   return (
     <Link
@@ -78,11 +384,7 @@ export function LotCard({ lot, priority = false }: LotCardProps) {
             />
           ) : (
             <div className="flex h-full w-full items-center justify-center">
-              {isProperty ? (
-                <PropertyPlaceholder type={getPropertyPlaceholderType(lot.attributes)} className="h-24 w-24" />
-              ) : (
-                <VehiclePlaceholder type={getVehiclePlaceholderType(lot.attributes)} className="h-24 w-24" />
-              )}
+              <PlaceholderComponent type={placeholderType} className="h-24 w-24" />
             </div>
           )}
           {/* Badges overlay */}
@@ -91,7 +393,7 @@ export function LotCard({ lot, priority = false }: LotCardProps) {
               {getSourceLabel(lot.source)}
             </Badge>
             <Badge
-              variant={assetType === "property" ? "default" : "secondary"}
+              variant={getAssetBadgeVariant(assetType)}
               size="sm"
               data-testid="asset-type"
             >
@@ -161,44 +463,7 @@ export function LotCard({ lot, priority = false }: LotCardProps) {
 
           {/* Attributes preview */}
           <div className="mt-3 flex flex-wrap gap-1.5">
-            {isProperty && lot.attributes && (
-              <>
-                {lot.attributes.area_m2 && (
-                  <Badge variant="outline" size="sm">
-                    {Number(lot.attributes.area_m2).toLocaleString("pt-BR")} m²
-                  </Badge>
-                )}
-                {lot.attributes.bedrooms && (
-                  <Badge variant="outline" size="sm">
-                    {Number(lot.attributes.bedrooms)} quartos
-                  </Badge>
-                )}
-                {lot.attributes.property_type && (
-                  <Badge variant="outline" size="sm">
-                    {lot.attributes.property_type as string}
-                  </Badge>
-                )}
-              </>
-            )}
-            {!isProperty && lot.attributes && (
-              <>
-                {lot.attributes.brand && lot.attributes.model && (
-                  <Badge variant="outline" size="sm">
-                    {lot.attributes.brand as string} {lot.attributes.model as string}
-                  </Badge>
-                )}
-                {lot.attributes.year && (
-                  <Badge variant="outline" size="sm">
-                    {Number(lot.attributes.year)}
-                  </Badge>
-                )}
-                {lot.attributes.mileage && (
-                  <Badge variant="outline" size="sm">
-                    {Number(lot.attributes.mileage).toLocaleString("pt-BR")} km
-                  </Badge>
-                )}
-              </>
-            )}
+            {lot.attributes && renderAttributes(assetType, lot.attributes)}
           </div>
         </CardContent>
 

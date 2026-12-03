@@ -102,6 +102,18 @@ export function getAssetTypeLabel(type: string): string {
       return "Imóvel";
     case "vehicle":
       return "Veículo";
+    case "electronics":
+      return "Eletrônicos";
+    case "jewelry":
+      return "Joias";
+    case "furniture":
+      return "Móveis";
+    case "sports":
+      return "Esportes";
+    case "watches":
+      return "Relógios";
+    case "other":
+      return "Outros";
     default:
       return type;
   }

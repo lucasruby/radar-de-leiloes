@@ -32,14 +32,23 @@ model Lot {
   opportunity_score Int?
   analyses          EditalAnalysis[]
   viability         LotViability?
+  event_id          String?
+  event             Event?           @relation(fields: [event_id], references: [event_id], onDelete: SetNull)
 
   @@unique([source, source_lot_ref])
   @@index([asset_type, state])
+  @@index([asset_type, state, city])
+  @@index([source, asset_type])
+  @@index([source, state])
   @@index([discount_pct])
   @@index([minimum_bid])
   @@index([auction_date])
   @@index([source])
   @@index([opportunity_score])
+  @@index([event_id])
+  @@index([created_at])
+  @@index([city])
+  @@index([state, city])
 }
 
 model EditalAnalysis {
@@ -93,6 +102,41 @@ model UsageEvent {
   user       User     @relation(fields: [user_id], references: [user_id], onDelete: Cascade)
 
   @@index([user_id, event_type])
+  @@index([created_at])
+}
+
+model Event {
+  event_id          String    @id @default(cuid())
+  source            String
+  source_event_ref  String
+  title             String
+  description       String?
+  image_url         String?
+  event_date        DateTime
+  event_type        String?   // 'judicial', 'extrajudicial', 'venda_direta', etc.
+  modality          String?   // 'online', 'presencial', 'hibrido'
+  location_city     String?
+  location_state    String?
+  location_venue    String?
+  organizer         String?   // comitente, leiloeiro
+  organizer_logo    String?
+  status            String    @default("active") // 'active', 'closed', 'upcoming', 'cancelled'
+  total_lots        Int       @default(0)
+  source_url        String?
+  attributes        Json      @default("{}")
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+  lots              Lot[]
+
+  @@unique([source, source_event_ref])
+  @@index([source])
+  @@index([event_date])
+  @@index([status])
+  @@index([location_state])
+  @@index([location_city])
+  @@index([source, status])
+  @@index([event_date, status])
+  @@index([location_state, location_city])
   @@index([created_at])
 }
 

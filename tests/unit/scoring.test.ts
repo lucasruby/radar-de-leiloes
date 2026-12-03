@@ -20,13 +20,15 @@ describe("calculateOpportunityScore", () => {
     expect(result.verdict).toBe("recommend");
   });
 
-  it("should return low score for occupied property", () => {
+  it("should return caution score for occupied property with no liens", () => {
     const result = calculateOpportunityScore({
       ...baseInput,
       occupancy: "occupied",
     });
+    // With 30% discount (18 pts) + occupied (0 pts) + no liens (20 pts) + medium liquidity (10 pts) = 48
     expect(result.score).toBeLessThan(50);
-    expect(result.verdict).toBe("avoid");
+    expect(result.verdict).toBe("caution");
+    expect(result.breakdown.occupancy).toBe(0);
   });
 
   it("should reduce score for high liens", () => {

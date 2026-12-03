@@ -90,7 +90,7 @@ export function calculateOpportunityScore(input: ScoringInput): ScoringResult {
   if (totalLiabs > 0) {
     rationaleParts.push(`Ônus estimados em R$ ${totalLiabs.toLocaleString("pt-BR")} (${liensPct.toFixed(1)}% do valor) reduzem ${20 - liensPoints} pontos.`);
   } else {
-    rationaleParts.push(`Sem ônus identificados: ${liensPoints} pontos.`);
+    rationaleParts.push(`Sem Ônus identificados: ${liensPoints} pontos.`);
   }
   rationaleParts.push(`Liquidez "${input.liquidity}" contribui com ${liquidityPoints} pontos.`);
 
